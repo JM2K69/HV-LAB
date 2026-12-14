@@ -1,3 +1,4 @@
+using HVLab.Helpers;
 using HVLab.Services;
 using HVLab.Views;
 using Microsoft.Extensions.DependencyInjection;
@@ -17,6 +18,16 @@ public partial class App : Application
         .BuildServiceProvider();
 
     public static T GetService<T>() where T : notnull => Services.GetRequiredService<T>();
+
+    /// <summary>
+    /// Closes the app for the update installer, which waits for it to exit, installs, then starts it again.
+    /// The window placement is saved first (a programmatic exit raises no Closing event).
+    /// </summary>
+    public static void ExitForUpdate()
+    {
+        if (MainAppWindow is { } window) WindowPlacement.Save(window.AppWindow);
+        Current.Exit();
+    }
 
     public App()
     {
@@ -40,6 +51,8 @@ public partial class App : Application
         (GetService<IPowerShellRunner>() as PowerShellRunner)?.Warmup();
         // Mount folders left by an injection interrupted in a previous session (crash, kill)
         _ = Task.Run(HyperVService.PurgeMountFolders);
+        // Release extracted by the last update: the installer has finished, since it starts the app last
+        _ = Task.Run(UpdateService.PurgeDownloads);
         // Base images: writable by administrators only (a standard user must not swap the image every clone boots)
         var baseImages = AppSettings.Current.BaseImagesFolder;
         _ = Task.Run(() => FolderSecurity.HardenBaseImagesFolder(baseImages));

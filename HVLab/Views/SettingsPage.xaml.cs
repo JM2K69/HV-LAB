@@ -9,6 +9,7 @@ namespace HVLab.Views;
 public sealed partial class SettingsPage : Page
 {
     public SettingsViewModel ViewModel { get; } = App.GetService<SettingsViewModel>();
+    public UpdateViewModel Updates { get; } = App.GetService<UpdateViewModel>();
     public LocalizationService Loc => LocalizationService.Instance;
 
     public SettingsPage() => InitializeComponent();

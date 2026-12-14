@@ -253,4 +253,14 @@ public interface IDialogService
 
     /// <summary>Shows a read-only text that can be selected and copied (a command's output).</summary>
     Task ShowTextAsync(string title, string text);
+
+    /// <summary>
+    /// Up to three choices; a null button text hides that button, and the primary button (when shown) is the default.
+    /// <paramref name="link"/> adds a link under the text (a release page…).
+    /// </summary>
+    Task<DialogChoice> ChooseAsync(string title, string content, string? primaryButtonText, string? secondaryButtonText,
+                                   string closeButtonText, string? linkText = null, Uri? link = null);
 }
+
+/// <summary>Button chosen in <see cref="IDialogService.ChooseAsync"/>; <see cref="None"/> for the close button or Esc.</summary>
+public enum DialogChoice { None, Primary, Secondary }

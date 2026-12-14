@@ -120,4 +120,32 @@ public sealed class DialogService(Func<XamlRoot?>? root = null) : IDialogService
         dialog.Resources["ContentDialogMaxWidth"] = 720.0;
         await dialog.ShowAsync();
     }
+
+    public async Task<DialogChoice> ChooseAsync(string title, string content, string? primaryButtonText, string? secondaryButtonText,
+                                                string closeButtonText, string? linkText = null, Uri? link = null)
+    {
+        var xamlRoot = Root;
+        if (xamlRoot is null) return DialogChoice.None;
+
+        var body = new StackPanel { Spacing = 8 };
+        body.Children.Add(new TextBlock { Text = content, TextWrapping = Microsoft.UI.Xaml.TextWrapping.Wrap });
+        if (link is not null)
+            body.Children.Add(new HyperlinkButton { Content = linkText ?? link.ToString(), NavigateUri = link, Padding = new(0) });
+        var dialog = new ContentDialog
+        {
+            Title               = title,
+            Content             = body,
+            PrimaryButtonText   = primaryButtonText ?? "",   // empty: button hidden
+            SecondaryButtonText = secondaryButtonText ?? "",
+            CloseButtonText     = closeButtonText,
+            DefaultButton       = primaryButtonText is null ? ContentDialogButton.Close : ContentDialogButton.Primary,
+            XamlRoot            = xamlRoot,
+        };
+        return await dialog.ShowAsync() switch
+        {
+            ContentDialogResult.Primary   => DialogChoice.Primary,
+            ContentDialogResult.Secondary => DialogChoice.Secondary,
+            _                             => DialogChoice.None,
+        };
+    }
 }

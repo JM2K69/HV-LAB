@@ -104,18 +104,45 @@
                     <RowDefinition Height="*"/>
                 </Grid.RowDefinitions>
 
-                <!-- Hyper-V environment problem (feature missing / vmms stopped) -->
-                <InfoBar x:Name="EnvInfoBar"
-                         Severity="Error"
-                         IsClosable="True"
-                         Margin="16,8,16,0"
-                         Title="{Binding [Env_Title], Source={StaticResource Loc}}">
-                    <InfoBar.ActionButton>
-                        <Button x:Name="EnvStartServiceButton"
-                                Content="{Binding [Env_BtnStartService], Source={StaticResource Loc}}"
-                                Click="EnvStartService_Click"/>
-                    </InfoBar.ActionButton>
-                </InfoBar>
+                <StackPanel>
+                    <!-- Hyper-V environment problem (feature missing / vmms stopped) -->
+                    <InfoBar x:Name="EnvInfoBar"
+                             Severity="Error"
+                             IsClosable="True"
+                             Margin="16,8,16,0"
+                             Title="{Binding [Env_Title], Source={StaticResource Loc}}">
+                        <InfoBar.ActionButton>
+                            <Button x:Name="EnvStartServiceButton"
+                                    Content="{Binding [Env_BtnStartService], Source={StaticResource Loc}}"
+                                    Click="EnvStartService_Click"/>
+                        </InfoBar.ActionButton>
+                    </InfoBar>
+
+                    <!-- Download of an update (started from the update popup or the Settings page) -->
+                    <InfoBar Severity="Informational"
+                             IsClosable="False"
+                             Margin="16,8,16,0"
+                             IsOpen="{x:Bind Updates.IsDownloading, Mode=OneWay}"
+                             Title="{x:Bind Updates.DownloadTitle, Mode=OneWay}">
+                        <InfoBar.Content>
+                            <ProgressBar Value="{x:Bind Updates.DownloadPercent, Mode=OneWay}" Maximum="100"
+                                         Margin="0,0,0,12"
+                                         AutomationProperties.Name="{x:Bind Updates.DownloadTitle, Mode=OneWay}"/>
+                        </InfoBar.Content>
+                        <InfoBar.ActionButton>
+                            <Button Content="{Binding [Btn_Cancel], Source={StaticResource Loc}}"
+                                    Command="{x:Bind Updates.CancelDownloadCommand}"/>
+                        </InfoBar.ActionButton>
+                    </InfoBar>
+
+                    <!-- Failed update (download, checksum, installer) -->
+                    <InfoBar Severity="Error"
+                             IsClosable="True"
+                             Margin="16,8,16,0"
+                             IsOpen="{x:Bind Updates.IsErrorOpen, Mode=TwoWay}"
+                             Title="{Binding [UPD_ErrorTitle], Source={StaticResource Loc}}"
+                             Message="{x:Bind Updates.ErrorMessage, Mode=OneWay}"/>
+                </StackPanel>
 
                 <Frame x:Name="ContentFrame" Grid.Row="1" IsNavigationStackEnabled="False"/>
             </Grid>

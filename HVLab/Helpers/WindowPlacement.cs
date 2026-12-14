@@ -66,7 +66,7 @@ public static class WindowPlacement
         appWindow.MoveAndResize(new RectInt32(work.X + (work.Width - w) / 2, work.Y + (work.Height - h) / 2, w, h));
     }
 
-    private static void Save(AppWindow appWindow)
+    public static void Save(AppWindow appWindow)
     {
         var s = AppSettings.Current;
         var maximized = appWindow.Presenter is OverlappedPresenter { State: OverlappedPresenterState.Maximized };

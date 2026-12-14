@@ -57,6 +57,12 @@ public sealed class AppSettings
     /// </summary>
     public List<HVLab.Models.CustomProductKey> ProductKeys { get; set; } = [];
 
+    /// <summary>On by default: at startup, the latest release is read on GitHub and offered when it is newer.</summary>
+    public bool CheckForUpdates { get; set; } = true;
+
+    /// <summary>Version the user chose to skip: no longer offered at startup (a manual check still offers it).</summary>
+    public string? SkippedUpdateVersion { get; set; }
+
     // ─── Load / Save ──────────────────────────────────────────────────────────
 
     /// <summary>

@@ -9,6 +9,7 @@
 | Mode session avancée (hôte Hyper-V) | Réglage de l'hôte | Autorise `vmconnect` en session avancée : presse-papiers, son, lecteurs, résolution libre. Lu à l'ouverture de la page, appliqué à l'hôte avec `Set-VMHost -EnableEnhancedSessionMode`. Il n'est pas enregistré dans `settings.json`. |
 | Clés produit personnalisées | Aucune | Vos clés pour les bases que le catalogue KMS ne connaît pas, comme les builds Windows Insider. Voir [Clés produit personnalisées](#cles-produit-personnalisees). |
 | Protéger le mot de passe dans les notes (DPAPI) | Désactivé | Garde chiffré le mot de passe des nouvelles VM dans leurs notes. Voir [Sécurité](#securite). |
+| Rechercher les mises à jour au démarrage | Activé | Propose la nouvelle version publiée sur GitHub. Voir [Mises à jour](#mises-a-jour). |
 
 Les paramètres sont enregistrés dans `%ProgramData%\HV-LAB\settings`, un fichier par compte Windows. Les journaux de l'application sont dans `%ProgramData%\HV-LAB\logs`. Seuls les administrateurs peuvent écrire dans ce dossier : un programme lancé sans élévation ne peut pas changer les dossiers où travaille HV-LAB, qui tourne en administrateur.
 
@@ -53,3 +54,20 @@ Mot de passe (DPAPI) : AQAAANCMnd8BFdERjHoAwE…
 - Un autre compte Windows, ou un autre hôte, ne peut pas le déchiffrer.
 
 Les VM créées avant gardent leurs notes telles quelles.
+
+## Mises à jour
+
+Au démarrage, HV-LAB lit la dernière release de [JM2K69/HV-LAB](https://github.com/JM2K69/HV-LAB/releases) avec l'API GitHub, sans compte. Les préversions ne sont jamais proposées. Si la release est plus récente que la version installée, une fenêtre la propose : voir [Mettre à jour](../install.md#mettre-a-jour).
+
+La section **Mises à jour** contient :
+
+- **Rechercher les mises à jour au démarrage**, activé par défaut, et enregistré aussitôt ;
+- **Rechercher une mise à jour**, qui interroge GitHub tout de suite et affiche le résultat. Cette recherche propose aussi une version ignorée au démarrage.
+
+La mise à jour :
+
+1. télécharge le zip de la release dans `%ProgramData%\HV-LAB\updates`, un dossier où seuls les administrateurs peuvent écrire ;
+2. compare son empreinte SHA-256 à celle que publie GitHub. Si elles diffèrent, le fichier est supprimé et rien n'est installé ;
+3. lance le `Install.ps1` de la release sur le dossier d'installation, puis ferme HV-LAB. L'installeur redémarre HV-LAB à la fin, même s'il a échoué : vous retrouvez alors l'ancienne version.
+
+Le déroulement de l'installation est écrit dans `%ProgramData%\HV-LAB\logs\update.log`. Une copie lancée depuis un dossier de compilation, et non installée par `Install.ps1`, ne se met pas à jour : la fenêtre donne seulement le lien de la release.

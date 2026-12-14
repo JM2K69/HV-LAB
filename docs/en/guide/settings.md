@@ -9,6 +9,7 @@
 | Enhanced session mode (Hyper-V host) | Host setting | Lets `vmconnect` use enhanced session: clipboard, sound, drives, any resolution. Read when the page opens, applied to the host with `Set-VMHost -EnableEnhancedSessionMode`. It is not saved in `settings.json`. |
 | Custom product keys | None | Your keys for bases the KMS catalog does not know, such as Windows Insider builds. See [Custom product keys](#custom-product-keys). |
 | Protect the password in the notes (DPAPI) | Off | Keeps the password of new VMs encrypted in their notes. See [Security](#security). |
+| Check for updates at startup | On | Offers the new version published on GitHub. See [Updates](#updates). |
 
 Settings are saved in `%ProgramData%\HV-LAB\settings`, one file per Windows account. Application logs are in `%ProgramData%\HV-LAB\logs`. Only administrators may write in that folder: a program started without elevation cannot change the folders HV-LAB works in, while HV-LAB runs as administrator.
 
@@ -53,3 +54,20 @@ Password (DPAPI): AQAAANCMnd8BFdERjHoAwE…
 - Another Windows account, or another host, cannot decrypt it.
 
 The VMs created before keep their notes as they are.
+
+## Updates
+
+At startup, HV-LAB reads the latest release of [JM2K69/HV-LAB](https://github.com/JM2K69/HV-LAB/releases) with the GitHub API, without an account. Pre-releases are never offered. When the release is newer than the installed version, a window offers it: see [Update](../install.md#update).
+
+The **Updates** section holds:
+
+- **Check for updates at startup**, on by default, and saved at once;
+- **Check for updates**, which asks GitHub right away and shows the result. This check also offers a version skipped at startup.
+
+The update:
+
+1. downloads the zip of the release into `%ProgramData%\HV-LAB\updates`, a folder only administrators may write in;
+2. compares its SHA-256 checksum with the one GitHub publishes. When they differ, the file is deleted and nothing is installed;
+3. runs the `Install.ps1` of the release on the installation folder, then closes HV-LAB. The installer starts HV-LAB again at the end, even when it failed: you then get the former version back.
+
+The installation steps are written to `%ProgramData%\HV-LAB\logs\update.log`. A copy started from a build folder, and not installed by `Install.ps1`, does not update itself: the window only gives the link of the release.

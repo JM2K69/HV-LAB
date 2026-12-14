@@ -170,6 +170,33 @@
                               AutomationProperties.Name="{Binding [SET_ProtectNotes], Source={StaticResource Loc}}"/>
             </ctk:SettingsCard>
 
+            <!-- ══ Mises à jour (releases GitHub) ══════════════════════════════ -->
+            <TextBlock Text="{Binding [SET_SecUpdates], Source={StaticResource Loc}}" FontSize="14" FontWeight="SemiBold"
+                       Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                       Margin="0,20,0,4"/>
+
+            <ctk:SettingsCard Header="{Binding [SET_Updates], Source={StaticResource Loc}}"
+                              Description="{Binding [SET_UpdatesDesc], Source={StaticResource Loc}}">
+                <ctk:SettingsCard.HeaderIcon>
+                    <FontIcon Glyph="&#xE895;"/>
+                </ctk:SettingsCard.HeaderIcon>
+                <ToggleSwitch IsOn="{x:Bind Updates.CheckForUpdates, Mode=TwoWay}"
+                              AutomationProperties.Name="{Binding [SET_Updates], Source={StaticResource Loc}}"/>
+            </ctk:SettingsCard>
+
+            <ctk:SettingsCard Header="{Binding [SET_CheckNow], Source={StaticResource Loc}}"
+                              Description="{x:Bind Updates.Status, Mode=OneWay}">
+                <ctk:SettingsCard.HeaderIcon>
+                    <FontIcon Glyph="&#xE896;"/>
+                </ctk:SettingsCard.HeaderIcon>
+                <StackPanel Orientation="Horizontal" Spacing="12">
+                    <ProgressRing IsActive="{x:Bind Updates.IsChecking, Mode=OneWay}" Width="20" Height="20"/>
+                    <Button Content="{Binding [SET_CheckButton], Source={StaticResource Loc}}"
+                            Command="{x:Bind Updates.CheckNowCommand}"
+                            AutomationProperties.Name="{Binding [SET_CheckNow], Source={StaticResource Loc}}"/>
+                </StackPanel>
+            </ctk:SettingsCard>
+
             <!-- ══ À propos ═════════════════════════════════════════════════ -->
             <TextBlock Text="{Binding [SET_SecAbout], Source={StaticResource Loc}}" FontSize="14" FontWeight="SemiBold"
                        Foreground="{ThemeResource TextFillColorSecondaryBrush}"

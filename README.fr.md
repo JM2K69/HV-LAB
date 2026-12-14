@@ -58,6 +58,7 @@ Application de bureau **WinUI 3 / .NET 10** pour monter et faire tourner des lab
   - états vides et bandeaux d'erreur ;
   - noms accessibles sur les boutons, Ctrl+F pour rechercher, F5 pour actualiser, Suppr pour supprimer la sélection.
 - **Interface français / anglais**, changement de langue instantané.
+- **Mises à jour** : au démarrage, une release GitHub plus récente est proposée dans une fenêtre ; la mise à jour est téléchargée, son empreinte SHA-256 vérifiée, puis installée, et l'application redémarre (Paramètres > Mises à jour pour rechercher tout de suite ou désactiver).
 
 Toutes les opérations longues sont annulables. Les saisies sont validées avant d'atteindre PowerShell, et aucun script n'est écrit dans `%TEMP%`.
 
@@ -81,7 +82,7 @@ Sécurité dans un labo :
    Unblock-File .\Install.ps1
    .\Install.ps1                 # options : -DesktopShortcut  -EnableHyperV
    ```
-   L'application est copiée dans `C:\Program Files\HV-LAB`, avec un raccourci dans le menu Démarrer, et apparaît dans Paramètres > Applications. Une mise à jour est préparée dans `HV-LAB.new`, puis échangée : une copie qui échoue laisse la version installée intacte.
+   L'application est copiée dans `C:\Program Files\HV-LAB`, avec un raccourci dans le menu Démarrer, et apparaît dans Paramètres > Applications. Une mise à jour est préparée dans `HV-LAB.new`, puis échangée : une copie qui échoue laisse la version installée intacte. À partir de la 2.4, l'application installée propose elle-même les nouvelles releases.
 3. Pour désinstaller, passez par Paramètres > Applications, ou :
    ```powershell
    & "C:\Program Files\HV-LAB\Install.ps1" -Uninstall

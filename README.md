@@ -58,6 +58,7 @@ A **WinUI 3 / .NET 10** desktop application to build and run Microsoft Hyper-V l
   - empty states and error banners;
   - accessible names on buttons, Ctrl+F to search, F5 to refresh, Del to delete the selection.
 - **French / English** interface, switchable live.
+- **Updates**: at startup, a newer GitHub release is offered in a popup; the update is downloaded, its SHA-256 checked, then installed, and the app starts again (Settings > Updates to check now or turn it off).
 
 All long operations can be cancelled, all inputs are validated before reaching PowerShell, and scripts are never written to `%TEMP%`.
 
@@ -81,7 +82,7 @@ Security in a lab:
    Unblock-File .\Install.ps1
    .\Install.ps1                 # options: -DesktopShortcut  -EnableHyperV
    ```
-   The app is copied to `C:\Program Files\HV-LAB`, gets a Start menu shortcut and appears in Settings > Apps. An update is prepared in `HV-LAB.new`, then swapped in, so a failed copy leaves the installed version intact.
+   The app is copied to `C:\Program Files\HV-LAB`, gets a Start menu shortcut and appears in Settings > Apps. An update is prepared in `HV-LAB.new`, then swapped in, so a failed copy leaves the installed version intact. From 2.4 on, the installed app offers new releases itself.
 3. Uninstall from Settings > Apps, or:
    ```powershell
    & "C:\Program Files\HV-LAB\Install.ps1" -Uninstall

@@ -1,5 +1,6 @@
 using HVLab.Helpers;
 using HVLab.Services;
+using HVLab.ViewModels;
 using HVLab.Views;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
@@ -9,6 +10,8 @@ namespace HVLab;
 public sealed partial class MainWindow : Window
 {
     public LocalizationService Loc => LocalizationService.Instance;
+    public UpdateViewModel Updates { get; } = App.GetService<UpdateViewModel>();
+
     public MainWindow()
     {
         InitializeComponent();
@@ -31,6 +34,21 @@ public sealed partial class MainWindow : Window
         RootGrid.Loaded             += (s, _) => ThemeService.ApplyTitleBar(AppWindow, RootGrid.ActualTheme);
 
         ShowEnvironment(App.GetService<AppStartupCache>().Environment);
+
+        // Updates: offered once the window is shown; the installer closes the app and starts it again
+        RootGrid.Loaded += CheckForUpdatesOnce;
+        Updates.InstallerStarted += (_, _) => DispatcherQueue.TryEnqueue(App.ExitForUpdate);
+    }
+
+    private async void CheckForUpdatesOnce(object sender, RoutedEventArgs e)
+    {
+        RootGrid.Loaded -= CheckForUpdatesOnce;
+        try
+        {
+            await Task.Delay(TimeSpan.FromSeconds(3));   // the first page loads before a popup shows
+            await Updates.CheckAtStartupAsync();
+        }
+        catch (Exception ex) { CrashLogger.Log("Update check at startup", ex); }   // another dialog was open…
     }
 
     private void ShowEnvironment(HyperVEnvironment env)

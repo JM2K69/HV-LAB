@@ -63,7 +63,15 @@ Then choose your folders in [Settings](guide/settings.md):
 
 ## Update
 
-Download the new release and run its `Install.ps1` in the same way:
+Since version 2.4, HV-LAB looks for a new version itself at startup. When a newer release is published on GitHub, a window offers it:
+
+- **Update** downloads the zip of the release, checks its SHA-256 checksum, then asks a last confirmation. HV-LAB closes, installs and starts again. Running VMs keep running;
+- **Skip this version** no longer offers it at startup;
+- **Later** offers it again at the next launch.
+
+The download shows in a banner at the top of the window, with a **Cancel** button. You can also start the check, or turn it off, in [Settings > Updates](guide/settings.md#updates).
+
+To update by hand, download the new release and run its `Install.ps1` in the same way. The automatic update does the same:
 
 1. it prepares the new version in a side folder, `HV-LAB.new`, while the installed one stays in place;
 2. it asks the running application to close, and stops it if it is still open after 10 seconds;

@@ -63,7 +63,15 @@ Choisissez ensuite vos dossiers dans les [Paramètres](guide/settings.md) :
 
 ## Mettre à jour
 
-Téléchargez la nouvelle release et lancez son `Install.ps1` de la même façon :
+Depuis la version 2.4, HV-LAB recherche lui-même une nouvelle version au démarrage. Quand une release plus récente est publiée sur GitHub, une fenêtre la propose :
+
+- **Mettre à jour** télécharge le zip de la release, vérifie son empreinte SHA-256, puis demande une dernière confirmation. HV-LAB se ferme, s'installe et redémarre. Les VM en cours d'exécution continuent de tourner ;
+- **Ignorer cette version** ne la propose plus au démarrage ;
+- **Plus tard** la propose de nouveau au prochain lancement.
+
+Le téléchargement s'affiche dans un bandeau en haut de la fenêtre, avec un bouton **Annuler**. Vous pouvez aussi lancer la recherche, ou la désactiver, dans [Paramètres > Mises à jour](guide/settings.md#mises-a-jour).
+
+Pour mettre à jour à la main, téléchargez la nouvelle release et lancez son `Install.ps1` de la même façon. La mise à jour automatique fait la même chose :
 
 1. il prépare la nouvelle version dans un dossier à côté, `HV-LAB.new`, sans toucher à la version installée ;
 2. il demande à l'application ouverte de se fermer, et l'arrête si elle l'est encore au bout de 10 secondes ;

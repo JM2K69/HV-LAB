@@ -24,6 +24,9 @@ public static class ServiceCollectionExtensions
         services.AddSingleton<INatService, NatService>();
         services.AddSingleton<AppStartupCache>();
         services.AddSingleton<LabBlueprintService>();
+        services.AddSingleton<IUpdateService>(_ => new UpdateService(UpdateService.CreateHttpClient()));
+        // Shared by the startup popup, the download bar of the main window and the Settings page
+        services.AddSingleton<UpdateViewModel>();
 
         services.AddTransient<DashboardViewModel>();
         services.AddTransient<VirtualMachinesViewModel>();

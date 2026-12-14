@@ -53,6 +53,20 @@ internal sealed class FakeDialogService(bool answer = true) : IDialogService
         LastPromptInitial = initialValue;
         return Task.FromResult(PromptAnswer);
     }
+
+    /// <summary>Button returned by <see cref="ChooseAsync"/>.</summary>
+    public DialogChoice Choice { get; set; }
+    public string? LastPrimaryButton { get; private set; }
+    public Uri? LastLink { get; private set; }
+    public Task<DialogChoice> ChooseAsync(string title, string content, string? primaryButtonText, string? secondaryButtonText,
+                                          string closeButtonText, string? linkText = null, Uri? link = null)
+    {
+        Calls++;
+        LastContent = content;
+        LastPrimaryButton = primaryButtonText;
+        LastLink = link;
+        return Task.FromResult(Choice);
+    }
 }
 
 /// <summary>IHyperVService whose VM list can be changed between refreshes.</summary>
