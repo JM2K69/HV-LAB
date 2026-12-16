@@ -34,6 +34,11 @@ jobs:
       - name: Build the app (x64, warnings as errors)
         run: dotnet build HVLab/HVLab.csproj -c Release -p:Platform=x64 -warnaserror
 
+      - name: Build HVLab-Relink, window and command line (warnings as errors)
+        run: |
+          dotnet build HVLab.Relink/HVLab.Relink.csproj -c Release -p:Platform=x64 -warnaserror
+          dotnet build HVLab.Relink.Cli/HVLab.Relink.Cli.csproj -c Release -warnaserror
+
       - name: Test
         run: dotnet test HVLab.Core.Tests/HVLab.Core.Tests.csproj -c Release
 

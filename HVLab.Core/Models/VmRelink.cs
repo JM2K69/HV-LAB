@@ -1,0 +1,26 @@
+namespace HVLab.Models;
+
+/// <summary>
+/// A virtual disk whose parent is no longer where the disk says (a base image moved, or a VM folder copied from another
+/// host). <paramref name="VmName"/> and <paramref name="VmState"/> are set for the disks of registered VMs.
+/// </summary>
+public sealed record BrokenLink(string Disk, string MissingParent, string? VmName = null, string? VmState = null);
+
+/// <summary>Where the missing parent of a <see cref="BrokenLink"/> was found, or why it was not.</summary>
+public sealed record LinkRepair(BrokenLink Link, string? NewParent, IReadOnlyList<string> Candidates)
+{
+    public bool Found => NewParent is not null;
+    public bool Ambiguous => NewParent is null && Candidates.Count > 1;
+}
+
+public enum VmIssueKind { Network, Disk, Dvd, Other }
+
+/// <summary>One incompatibility Compare-VM reports for a VM to import (its message is in the language of Windows).</summary>
+public sealed record VmIssue(VmIssueKind Kind, string Message, string? Path = null);
+
+/// <summary>A VM configuration (.vmcx) found in a recovered folder, read by Compare-VM without importing it.</summary>
+public sealed record RecoveredVm(string Name, string Id, string ConfigPath, bool AlreadyRegistered, IReadOnlyList<VmIssue> Issues)
+{
+    /// <summary>The VM folder: the one that holds "Virtual Machines" (its disks are usually under it).</summary>
+    public string Folder => Path.GetDirectoryName(Path.GetDirectoryName(ConfigPath)) ?? "";
+}

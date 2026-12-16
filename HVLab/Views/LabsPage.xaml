@@ -24,6 +24,7 @@
                 <ColumnDefinition Width="*"/>
                 <ColumnDefinition Width="Auto"/>
                 <ColumnDefinition Width="Auto"/>
+                <ColumnDefinition Width="Auto"/>
             </Grid.ColumnDefinitions>
             <StackPanel Spacing="4">
                 <TextBlock Text="{Binding [LABS_Title], Source={StaticResource Loc}}" FontSize="28" FontWeight="SemiBold"/>
@@ -46,7 +47,15 @@
                     </MenuFlyout>
                 </DropDownButton.Flyout>
             </DropDownButton>
-            <Button Grid.Column="2" VerticalAlignment="Center" Click="OpenFolder_Click">
+            <!-- Import: a blueprint .json kept elsewhere, copied into the folder -->
+            <Button Grid.Column="2" VerticalAlignment="Center" Click="Import_Click"
+                    ToolTipService.ToolTip="{Binding [LABS_ImportTip], Source={StaticResource Loc}}">
+                <StackPanel Orientation="Horizontal" Spacing="8">
+                    <FontIcon Glyph="&#xE8B5;" FontSize="14"/>
+                    <TextBlock Text="{Binding [LABS_Import], Source={StaticResource Loc}}"/>
+                </StackPanel>
+            </Button>
+            <Button Grid.Column="3" VerticalAlignment="Center" Click="OpenFolder_Click">
                 <StackPanel Orientation="Horizontal" Spacing="8">
                     <FontIcon Glyph="&#xE838;" FontSize="14"/>
                     <TextBlock Text="{Binding [LABS_OpenFolder], Source={StaticResource Loc}}"/>
@@ -109,21 +118,29 @@
                 <FontIcon Glyph="&#xE81E;" FontSize="48" Foreground="{ThemeResource TextFillColorTertiaryBrush}"/>
                 <TextBlock Text="{Binding [LABS_NoEditor], Source={StaticResource Loc}}" TextAlignment="Center" TextWrapping="Wrap"
                            Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
-                <DropDownButton HorizontalAlignment="Center" Style="{StaticResource AccentButtonStyle}"
-                                ToolTipService.ToolTip="{Binding [LABS_NewTip], Source={StaticResource Loc}}">
-                    <StackPanel Orientation="Horizontal" Spacing="8">
-                        <FontIcon Glyph="&#xE710;" FontSize="14"/>
-                        <TextBlock Text="{Binding [LABS_New], Source={StaticResource Loc}}"/>
-                    </StackPanel>
-                    <DropDownButton.Flyout>
-                        <MenuFlyout>
-                            <MenuFlyoutItem Text="{Binding [LABS_TemplateAdMember], Source={StaticResource Loc}}"
-                                            Command="{x:Bind ViewModel.NewLabCommand}" CommandParameter="ad-member"/>
-                            <MenuFlyoutItem Text="{Binding [LABS_TemplateAdWeb], Source={StaticResource Loc}}"
-                                            Command="{x:Bind ViewModel.NewLabCommand}" CommandParameter="ad-web"/>
-                        </MenuFlyout>
-                    </DropDownButton.Flyout>
-                </DropDownButton>
+                <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Center">
+                    <DropDownButton Style="{StaticResource AccentButtonStyle}"
+                                    ToolTipService.ToolTip="{Binding [LABS_NewTip], Source={StaticResource Loc}}">
+                        <StackPanel Orientation="Horizontal" Spacing="8">
+                            <FontIcon Glyph="&#xE710;" FontSize="14"/>
+                            <TextBlock Text="{Binding [LABS_New], Source={StaticResource Loc}}"/>
+                        </StackPanel>
+                        <DropDownButton.Flyout>
+                            <MenuFlyout>
+                                <MenuFlyoutItem Text="{Binding [LABS_TemplateAdMember], Source={StaticResource Loc}}"
+                                                Command="{x:Bind ViewModel.NewLabCommand}" CommandParameter="ad-member"/>
+                                <MenuFlyoutItem Text="{Binding [LABS_TemplateAdWeb], Source={StaticResource Loc}}"
+                                                Command="{x:Bind ViewModel.NewLabCommand}" CommandParameter="ad-web"/>
+                            </MenuFlyout>
+                        </DropDownButton.Flyout>
+                    </DropDownButton>
+                    <Button Click="Import_Click" ToolTipService.ToolTip="{Binding [LABS_ImportTip], Source={StaticResource Loc}}">
+                        <StackPanel Orientation="Horizontal" Spacing="8">
+                            <FontIcon Glyph="&#xE8B5;" FontSize="14"/>
+                            <TextBlock Text="{Binding [LABS_Import], Source={StaticResource Loc}}"/>
+                        </StackPanel>
+                    </Button>
+                </StackPanel>
             </StackPanel>
 
             <!-- The lab being edited -->

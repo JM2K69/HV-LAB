@@ -272,6 +272,16 @@ public class PowerShellRunnerTests
     }
 
     [Fact]
+    public async Task An_error_on_several_lines_keeps_its_reason_in_the_exception()
+    {
+        // Hyper-V: "Failed to set new parent for the virtual disk." then, lines below, the reason
+        using var runner = new PowerShellRunner();
+        var ex = await Assert.ThrowsAsync<PowerShellException>(() =>
+            runner.RunAsync("Write-Error \"Failed to set new parent.`r`n`r`nThere exists ID mismatch.\" -ErrorAction Stop"));
+        Assert.Equal("Failed to set new parent. There exists ID mismatch.", ex.Message);
+    }
+
+    [Fact]
     public async Task Output_and_unicode_survive_the_stdin_bootstrap()
     {
         // ’ (U+2019) closes a single-quoted PowerShell string: Esc() is required

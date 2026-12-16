@@ -1,0 +1,222 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Window
+    x:Class="HVLab.Relink.RelinkWindow"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:local="using:HVLab.Relink"
+    xmlns:vm="using:HVLab.ViewModels"
+    Title="HVLab-Relink">
+
+    <Grid x:Name="RootGrid">
+        <Grid.Resources>
+            <GridLength x:Key="LabelWidth">240</GridLength>
+        </Grid.Resources>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="48"/>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/>
+            <RowDefinition Height="Auto"/>
+        </Grid.RowDefinitions>
+
+        <!-- Title bar: drag region -->
+        <Grid x:Name="AppTitleBar" Padding="16,0,0,0" ColumnSpacing="12">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto"/>
+                <ColumnDefinition Width="*"/>
+            </Grid.ColumnDefinitions>
+            <Image Source="ms-appx:///Images/Square44x44Logo.png" Width="16" Height="16" VerticalAlignment="Center"/>
+            <TextBlock Grid.Column="1" Text="HVLab-Relink" VerticalAlignment="Center" Style="{StaticResource CaptionTextBlockStyle}"/>
+        </Grid>
+
+        <!-- Header, mode and inputs -->
+        <StackPanel Grid.Row="1" Padding="36,8,36,0" Spacing="16">
+            <StackPanel Spacing="4">
+                <TextBlock Text="{Binding [RLKUI_Title], Source={StaticResource Loc}}" FontSize="28" FontWeight="SemiBold"/>
+                <TextBlock Text="{Binding [RLKUI_Subtitle], Source={StaticResource Loc}}" Style="{StaticResource BodyTextBlockStyle}"
+                           Foreground="{ThemeResource TextFillColorSecondaryBrush}" MaxWidth="900" HorizontalAlignment="Left"/>
+            </StackPanel>
+
+            <RadioButtons SelectedIndex="{x:Bind ViewModel.ModeIndex, Mode=TwoWay}" MaxColumns="2"
+                          IsEnabled="{x:Bind ViewModel.IsIdle, Mode=OneWay}">
+                <RadioButton Content="{Binding [RLKUI_ModeImport], Source={StaticResource Loc}}"/>
+                <RadioButton Content="{Binding [RLKUI_ModeRepair], Source={StaticResource Loc}}"/>
+            </RadioButtons>
+
+            <Border Background="{ThemeResource CardBackgroundFillColorDefaultBrush}" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                    BorderThickness="1" CornerRadius="{StaticResource OverlayCornerRadius}" Padding="20,16">
+                <StackPanel Spacing="12">
+                    <!-- Recovered folder (import) -->
+                    <Grid ColumnSpacing="12" Visibility="{x:Bind ViewModel.IsImportMode, Mode=OneWay}">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="{StaticResource LabelWidth}"/>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Text="{Binding [RLKUI_RecoveredFolder], Source={StaticResource Loc}}" VerticalAlignment="Center"/>
+                        <TextBox Grid.Column="1" FontFamily="Consolas"
+                                 Text="{x:Bind ViewModel.RecoveredFolder, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                 IsEnabled="{x:Bind ViewModel.IsIdle, Mode=OneWay}"
+                                 PlaceholderText="{Binding [RLKUI_RecoveredHint], Source={StaticResource Loc}}"
+                                 AutomationProperties.Name="{Binding [RLKUI_RecoveredFolder], Source={StaticResource Loc}}"/>
+                        <Button Grid.Column="2" MinWidth="120" Click="BrowseRecovered_Click" IsEnabled="{x:Bind ViewModel.IsIdle, Mode=OneWay}">
+                            <StackPanel Orientation="Horizontal" Spacing="8">
+                                <FontIcon Glyph="&#xE838;" FontSize="16"/>
+                                <TextBlock Text="{Binding [RLKUI_Browse], Source={StaticResource Loc}}"/>
+                            </StackPanel>
+                        </Button>
+                    </Grid>
+
+                    <!-- Base folders -->
+                    <Grid ColumnSpacing="12">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="{StaticResource LabelWidth}"/>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Text="{Binding [RLKUI_Bases], Source={StaticResource Loc}}" VerticalAlignment="Center"/>
+                        <TextBox Grid.Column="1" FontFamily="Consolas"
+                                 Text="{x:Bind ViewModel.BasesFolder, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                 IsEnabled="{x:Bind ViewModel.IsIdle, Mode=OneWay}"
+                                 PlaceholderText="{Binding [RLKUI_BasesHint], Source={StaticResource Loc}}"
+                                 AutomationProperties.Name="{Binding [RLKUI_Bases], Source={StaticResource Loc}}"/>
+                        <Button Grid.Column="2" MinWidth="120" Click="AddBase_Click" IsEnabled="{x:Bind ViewModel.IsIdle, Mode=OneWay}">
+                            <StackPanel Orientation="Horizontal" Spacing="8">
+                                <FontIcon Glyph="&#xE710;" FontSize="16"/>
+                                <TextBlock Text="{Binding [RLKUI_AddBase], Source={StaticResource Loc}}"/>
+                            </StackPanel>
+                        </Button>
+                    </Grid>
+
+                    <!-- Switch for the adapters whose switch is missing (import) -->
+                    <Grid ColumnSpacing="12" Visibility="{x:Bind ViewModel.IsImportMode, Mode=OneWay}">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="{StaticResource LabelWidth}"/>
+                            <ColumnDefinition Width="*"/>
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Text="{Binding [RLKUI_SwitchLabel], Source={StaticResource Loc}}" VerticalAlignment="Center"/>
+                        <ComboBox Grid.Column="1" MinWidth="280" ItemsSource="{x:Bind ViewModel.Switches}"
+                                  SelectedIndex="{x:Bind ViewModel.SwitchIndex, Mode=TwoWay}"
+                                  IsEnabled="{x:Bind ViewModel.IsIdle, Mode=OneWay}"
+                                  AutomationProperties.Name="{Binding [RLKUI_SwitchLabel], Source={StaticResource Loc}}"/>
+                    </Grid>
+
+                    <Grid ColumnSpacing="12">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="{StaticResource LabelWidth}"/>
+                            <ColumnDefinition Width="*"/>
+                        </Grid.ColumnDefinitions>
+                        <Button Grid.Column="1" Command="{x:Bind ViewModel.AnalyzeCommand}">
+                            <Button.KeyboardAccelerators>
+                                <KeyboardAccelerator Key="F5"/>
+                            </Button.KeyboardAccelerators>
+                            <StackPanel Orientation="Horizontal" Spacing="8">
+                                <FontIcon Glyph="&#xE721;" FontSize="16"/>
+                                <TextBlock Text="{Binding [RLKUI_Analyze], Source={StaticResource Loc}}"/>
+                            </StackPanel>
+                        </Button>
+                    </Grid>
+                </StackPanel>
+            </Border>
+        </StackPanel>
+
+        <!-- Result: one card per VM -->
+        <Grid Grid.Row="2" Padding="36,12,36,0" RowSpacing="8">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="*"/>
+            </Grid.RowDefinitions>
+            <StackPanel Spacing="8">
+                <ProgressBar IsIndeterminate="True" Visibility="{x:Bind ViewModel.IsBusy, Mode=OneWay}"/>
+                <InfoBar Severity="Error" IsClosable="False" IsOpen="{x:Bind ViewModel.HasError, Mode=OneWay}"
+                         Message="{x:Bind ViewModel.ErrorMessage, Mode=OneWay}"/>
+            </StackPanel>
+
+            <ScrollViewer Grid.Row="1">
+                <ItemsRepeater ItemsSource="{x:Bind ViewModel.Items}" Margin="0,0,0,12">
+                    <ItemsRepeater.Layout>
+                        <StackLayout Spacing="8"/>
+                    </ItemsRepeater.Layout>
+                    <ItemsRepeater.ItemTemplate>
+                        <DataTemplate x:DataType="vm:RelinkItem">
+                            <Grid Background="{ThemeResource CardBackgroundFillColorDefaultBrush}" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                                  BorderThickness="1" CornerRadius="{StaticResource OverlayCornerRadius}" Padding="16,12" ColumnSpacing="12">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto"/>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <CheckBox MinWidth="0" VerticalAlignment="Top"
+                                          IsChecked="{x:Bind IsSelected, Mode=TwoWay}" IsEnabled="{x:Bind CanSelect, Mode=OneWay}"
+                                          AutomationProperties.Name="{x:Bind Title}"/>
+                                <StackPanel Grid.Column="1" Spacing="2" Margin="0,4,0,0">
+                                    <TextBlock Text="{x:Bind Title}" Style="{StaticResource BodyStrongTextBlockStyle}"/>
+                                    <TextBlock Text="{x:Bind Subtitle}" Style="{StaticResource CaptionTextBlockStyle}" FontFamily="Consolas"
+                                               Foreground="{ThemeResource TextFillColorSecondaryBrush}" IsTextSelectionEnabled="True"/>
+                                    <ItemsRepeater ItemsSource="{x:Bind Details}" Margin="0,6,0,0">
+                                        <ItemsRepeater.Layout>
+                                            <StackLayout Spacing="2"/>
+                                        </ItemsRepeater.Layout>
+                                        <ItemsRepeater.ItemTemplate>
+                                            <DataTemplate x:DataType="x:String">
+                                                <TextBlock Text="{x:Bind}" Style="{StaticResource CaptionTextBlockStyle}" IsTextSelectionEnabled="True"/>
+                                            </DataTemplate>
+                                        </ItemsRepeater.ItemTemplate>
+                                    </ItemsRepeater>
+                                </StackPanel>
+                                <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="8" VerticalAlignment="Top" Margin="0,4,0,0">
+                                    <Grid VerticalAlignment="Top" Margin="0,2,0,0">
+                                        <FontIcon Glyph="{x:Bind local:RelinkUi.Glyph(Status), Mode=OneWay}" FontSize="14"
+                                                  Foreground="{ThemeResource SystemFillColorSuccessBrush}" Visibility="{x:Bind local:RelinkUi.Success(Status), Mode=OneWay}"/>
+                                        <FontIcon Glyph="{x:Bind local:RelinkUi.Glyph(Status), Mode=OneWay}" FontSize="14"
+                                                  Foreground="{ThemeResource SystemFillColorCautionBrush}" Visibility="{x:Bind local:RelinkUi.Caution(Status), Mode=OneWay}"/>
+                                        <FontIcon Glyph="{x:Bind local:RelinkUi.Glyph(Status), Mode=OneWay}" FontSize="14"
+                                                  Foreground="{ThemeResource SystemFillColorCriticalBrush}" Visibility="{x:Bind local:RelinkUi.Critical(Status), Mode=OneWay}"/>
+                                        <FontIcon Glyph="{x:Bind local:RelinkUi.Glyph(Status), Mode=OneWay}" FontSize="14"
+                                                  Foreground="{ThemeResource SystemFillColorNeutralBrush}" Visibility="{x:Bind local:RelinkUi.Neutral(Status), Mode=OneWay}"/>
+                                    </Grid>
+                                    <TextBlock Text="{x:Bind StatusText, Mode=OneWay}" Style="{StaticResource CaptionTextBlockStyle}" MaxWidth="320"/>
+                                </StackPanel>
+                            </Grid>
+                        </DataTemplate>
+                    </ItemsRepeater.ItemTemplate>
+                </ItemsRepeater>
+            </ScrollViewer>
+
+            <!-- Before the first analysis -->
+            <StackPanel Grid.Row="1" Spacing="8" MaxWidth="560" HorizontalAlignment="Center" VerticalAlignment="Center"
+                        Visibility="{x:Bind ViewModel.IsIntro, Mode=OneWay}">
+                <FontIcon Glyph="&#xE71B;" FontSize="40" Foreground="{ThemeResource TextFillColorTertiaryBrush}"/>
+                <TextBlock Text="{Binding [RLKUI_IntroTitle], Source={StaticResource Loc}}" Style="{StaticResource SubtitleTextBlockStyle}"
+                           HorizontalAlignment="Center" TextAlignment="Center"/>
+                <TextBlock Text="{x:Bind ViewModel.IntroText, Mode=OneWay}" Style="{StaticResource BodyTextBlockStyle}"
+                           Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextAlignment="Center"/>
+            </StackPanel>
+
+            <!-- Analysed, nothing found -->
+            <StackPanel Grid.Row="1" Spacing="8" MaxWidth="560" HorizontalAlignment="Center" VerticalAlignment="Center"
+                        Visibility="{x:Bind ViewModel.IsEmpty, Mode=OneWay}">
+                <FontIcon Glyph="&#xE930;" FontSize="40" Foreground="{ThemeResource SystemFillColorSuccessBrush}"/>
+                <TextBlock Text="{Binding [RLKUI_EmptyTitle], Source={StaticResource Loc}}" Style="{StaticResource SubtitleTextBlockStyle}"
+                           HorizontalAlignment="Center" TextAlignment="Center"/>
+                <TextBlock Text="{x:Bind ViewModel.EmptyText, Mode=OneWay}" Style="{StaticResource BodyTextBlockStyle}"
+                           Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextAlignment="Center"/>
+            </StackPanel>
+        </Grid>
+
+        <!-- Footer: status and the one primary action -->
+        <Grid Grid.Row="3" Padding="36,12,36,20" ColumnSpacing="12">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*"/>
+                <ColumnDefinition Width="Auto"/>
+            </Grid.ColumnDefinitions>
+            <TextBlock Text="{x:Bind ViewModel.Status, Mode=OneWay}" Style="{StaticResource BodyTextBlockStyle}"
+                       Foreground="{ThemeResource TextFillColorSecondaryBrush}" VerticalAlignment="Center"/>
+            <Button Grid.Column="1" Style="{StaticResource AccentButtonStyle}" MinWidth="140" Command="{x:Bind ViewModel.ApplyCommand}">
+                <StackPanel Orientation="Horizontal" Spacing="8">
+                    <FontIcon Glyph="&#xE73E;" FontSize="16"/>
+                    <TextBlock Text="{Binding [RLKUI_Apply], Source={StaticResource Loc}}"/>
+                </StackPanel>
+            </Button>
+        </Grid>
+    </Grid>
+</Window>

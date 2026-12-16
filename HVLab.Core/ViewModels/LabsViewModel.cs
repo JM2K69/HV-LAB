@@ -9,8 +9,8 @@ using static HVLab.Services.LocalizationService;
 
 namespace HVLab.ViewModels;
 
-/// <summary>A blueprint file of the Blueprints folder, as listed on the Labs page.</summary>
-public sealed record LabFile(string Path, string Name, int VmCount, DateTime Modified, bool IsValid)
+/// <summary>A blueprint file of the Blueprints folder, as listed on the Labs page (<paramref name="LabName"/>: its "name").</summary>
+public sealed record LabFile(string Path, string Name, int VmCount, DateTime Modified, bool IsValid, string LabName = "")
 {
     public string Detail => IsValid ? T("LABS_FileDetail", VmCount, Modified) : T("LABS_FileInvalid");
 }
@@ -212,7 +212,7 @@ public partial class LabsViewModel(LabBlueprintService labs, IHyperVService hv, 
             try
             {
                 var lab = LabBlueprint.Parse(File.ReadAllText(path));
-                return new LabFile(path, Path.GetFileNameWithoutExtension(path), lab.Vms.Count, modified, true);
+                return new LabFile(path, Path.GetFileNameWithoutExtension(path), lab.Vms.Count, modified, true, lab.Name);
             }
             catch (Exception) { return new LabFile(path, Path.GetFileNameWithoutExtension(path), 0, modified, false); }
         }).OrderByDescending(f => f.Modified).ToList();
@@ -314,6 +314,58 @@ public partial class LabsViewModel(LabBlueprintService labs, IHyperVService hv, 
         catch (Exception ex) { ShowActionError(ex); }
     }
 
+    /// <summary>
+    /// Adds a blueprint file chosen by the user (shared by someone, kept elsewhere): it is checked like a saved one
+    /// (its password may still be empty), copied as is into the Blueprints folder (comments kept), listed and opened.
+    /// When a listed blueprint describes a lab of the same name, the user keeps both (the import gets a free file
+    /// name) or replaces it. A file already in the folder is only opened.
+    /// </summary>
+    [RelayCommand]
+    public async Task<bool> ImportAsync(string? file)
+    {
+        if (string.IsNullOrWhiteSpace(file) || !await CanLeaveEditorAsync()) return false;
+        ClearActionError();
+        SuccessMessage = "";
+        var fileName = Path.GetFileName(file);
+        string json;
+        LabBlueprint lab;
+        try
+        {
+            json = await File.ReadAllTextAsync(file);
+            lab = LabBlueprint.Parse(json);
+        }
+        catch (Exception ex) { ShowActionError(T("LABS_ImportInvalid", fileName, ex.Message)); return false; }
+        if (lab.Validate(requirePassword: false) is { } invalid) { ShowActionError(T("LABS_ImportInvalid", fileName, invalid)); return false; }
+
+        try
+        {
+            ReadFiles();
+            var source = Path.GetFullPath(file);
+            string target;
+            if (Files.Any(f => SamePath(f.Path, source)))
+                target = source;
+            else if (Files.FirstOrDefault(f => f.IsValid && string.Equals(f.LabName, lab.Name, StringComparison.OrdinalIgnoreCase)) is { } same)
+            {
+                // Keeping both is the default button: replacing loses the listed file
+                var choice = await dialogs.ChooseAsync(T("LABS_ImportDuplicateTitle"), T("LABS_ImportDuplicateText", lab.Name, same.Name),
+                                                       T("LABS_ImportKeepBoth"), T("LABS_ImportReplace"), T("Btn_Cancel"));
+                if (choice == DialogChoice.None) return false;
+                target = choice == DialogChoice.Secondary ? same.Path : labs.FreePath(lab.Name);
+            }
+            else target = labs.FreePath(lab.Name);
+
+            if (!SamePath(target, source)) await File.WriteAllTextAsync(target, json);
+            ReadFiles();
+            Edit(lab, Files.FirstOrDefault(f => SamePath(f.Path, target))?.Path ?? target);
+            SuccessMessage = T("LABS_Imported", lab.Name, Path.GetFileName(target));
+            return true;
+        }
+        catch (Exception ex) { ShowActionError(ex); return false; }
+    }
+
+    private static bool SamePath(string a, string b)
+        => string.Equals(Path.GetFullPath(a), Path.GetFullPath(b), StringComparison.OrdinalIgnoreCase);
+
     /// <summary>Rows added or moved also change the JSON (the row edits go through <see cref="Row_PropertyChanged"/>).</summary>
     [RelayCommand]
     private void AddVm()
@@ -412,10 +464,28 @@ public partial class LabsViewModel(LabBlueprintService labs, IHyperVService hv, 
         try
         {
             var steps = await ShowPlanAsync(lab);
-            if (steps.Any(s => s.Action == LabBlueprintService.Missing)) { ShowActionError(T("LAB_CannotDeploy")); return; }
-            if (!steps.Any(s => s.Action == LabBlueprintService.Create)) { SuccessMessage = T("LAB_NothingToDo", lab.Name); return; }
+            // What blocks, said in full (the plan rows are further down the page)
+            if (steps.Where(s => s.Action == LabBlueprintService.Missing).ToList() is { Count: > 0 } missing)
+            {
+                var why = missing.Select(s => s.Detail.Contains(s.Name, StringComparison.OrdinalIgnoreCase) ? s.Detail
+                                                                                                           : T("LAB_StepLine", s.Name, s.Detail));
+                ShowActionError($"{T("LAB_CannotDeploy")} {string.Join(" · ", why)}");
+                return;
+            }
+            var taken   = string.Join(", ", steps.Where(s => s.Action == LabBlueprintService.Conflict).Select(s => s.Name));
             var created = steps.Count(s => s.Action == LabBlueprintService.Create);
-            if (!await dialogs.ConfirmAsync(T("LAB_DeployTitle", lab.Name), T("LABS_DeployText", created), T("LAB_Deploy"))) return;
+            if (created == 0 && taken.Length == 0) { SuccessMessage = T("LAB_NothingToDo", lab.Name); return; }
+            if (taken.Length > 0)
+            {
+                // VMs of the same name outside the lab: taken as they are only once the user agreed
+                var text = T("LABS_TakenText", taken, lab.Name) + (created > 0 ? "\n\n" + T("LABS_DeployText", created) : "");
+                if (!await dialogs.ConfirmAsync(T("LABS_TakenTitle"), text, T("LABS_TakenUse")))
+                {
+                    ShowActionError(T("LABS_TakenCancelled", taken));
+                    return;
+                }
+            }
+            else if (!await dialogs.ConfirmAsync(T("LAB_DeployTitle", lab.Name), T("LABS_DeployText", created), T("LAB_Deploy"))) return;
             await labs.DeployAsync(lab, new Progress<string>(line => Status = line));
             Status = T("St_Ready");
             SuccessMessage = T("LAB_Deployed", lab.Name);

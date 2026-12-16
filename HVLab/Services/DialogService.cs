@@ -4,12 +4,16 @@ using Microsoft.UI.Xaml.Controls;
 namespace HVLab.Services;
 
 /// <summary>
-/// ContentDialog-based <see cref="IDialogService"/>, shown in the main window by default, or in the window whose
-/// XamlRoot <paramref name="root"/> returns (a VM window shows its own dialogs).
+/// ContentDialog-based <see cref="IDialogService"/>, shown in the window <see cref="DefaultRoot"/> returns (the main
+/// window), or in the window whose XamlRoot <paramref name="root"/> returns (a VM window shows its own dialogs).
+/// Also compiled into HVLab-Relink.
 /// </summary>
 public sealed class DialogService(Func<XamlRoot?>? root = null) : IDialogService
 {
-    private XamlRoot? Root => root is not null ? root() : App.MainAppWindow?.Content?.XamlRoot;
+    /// <summary>XamlRoot of the window that shows the dialogs when none is given (set by the app at startup).</summary>
+    public static Func<XamlRoot?> DefaultRoot { get; set; } = () => null;
+
+    private XamlRoot? Root => root is not null ? root() : DefaultRoot();
 
     public async Task<bool> ConfirmAsync(string title, string content, string primaryButtonText)
     {

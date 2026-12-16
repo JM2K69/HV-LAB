@@ -2,7 +2,7 @@
 
 Un blueprint décrit un lab entier : son commutateur, son réseau NAT, son domaine et ses VM. Vous le composez dans la page **Labs** avec un formulaire, sans écrire de JSON : HV-LAB génère le fichier, puis déploie le lab d'un coup.
 
-Ouvrez la page **Labs** dans le menu de gauche, ou avec le bouton **Labs** de la page **Machines Virtuelles**. Les blueprints sont rangés dans `<dossier des VM>\Blueprints` ; **Ouvrir le dossier** l'affiche dans l'Explorateur.
+Ouvrez la page **Labs** dans le menu de gauche, ou avec le bouton **Labs** de la page **Machines Virtuelles**. Les blueprints sont rangés dans `<dossier des VM>\Blueprints` ; **Ouvrir le dossier** l'affiche dans l'Explorateur, et **Importer** y ajoute un blueprint gardé ailleurs (voir [Importer un blueprint](#importer-un-blueprint)).
 
 ## Composer un lab
 
@@ -35,12 +35,20 @@ Un brouillon peut être enregistré sans mot de passe ; seul le déploiement l'e
 **Vérifier le plan** compare le lab à l'hôte :
 
 - **sera créé** : la ligne n'existe pas encore ;
-- **existe déjà** : elle reste inchangée ;
-- **impossible** : par exemple quand aucune image de base ne correspond.
+- **existe déjà** : elle reste inchangée ; pour une VM, elle est déjà dans le groupe Hyper-V du lab ;
+- **nom déjà pris** : une VM de ce nom existe sur l'hôte, mais en dehors du lab (sans groupe, ou dans le groupe d'un autre lab) ;
+- **impossible** : par exemple quand aucune image de base ne correspond, ou quand le disque d'une VM supprimée est resté dans le dossier des VM (`<dossier des VM>\<nom>\Virtual Hard Disks\<nom>.vhdx`).
 
 **Déployer** enregistre le lab, affiche le plan, puis demande confirmation. HV-LAB crée seulement ce qui manque : le commutateur et son NAT, le [contrôleur de domaine](#le-controleur-de-domaine) s'il y en a un, puis les autres VM dans l'ordre des lignes. Il place ensuite les VM dans un groupe Hyper-V nommé d'après le lab.
 
-Quand une ligne est **impossible**, rien n'est déployé. Déployer à nouveau le même lab crée seulement ce qui manque, par exemple une VM que vous avez supprimée.
+Quand une ligne est **impossible**, rien n'est déployé : le bandeau d'erreur nomme chaque VM en cause et la raison. Déployer à nouveau le même lab crée seulement ce qui manque, par exemple une VM que vous avez supprimée. Si un déploiement s'arrête en cours de route, les VM déjà créées sont placées dans le groupe du lab : le déploiement suivant les reconnaît.
+
+### Une VM du même nom existe déjà
+
+Quand une ligne est **nom déjà pris**, **Déployer** le signale avant de rien créer. HV-LAB ne recrée pas une VM qui existe : il la reprendrait telle quelle, avec son système, son mot de passe et son réseau. Si c'est une autre machine, la promotion du contrôleur ou la jonction au domaine échoue ensuite.
+
+- **Annuler** (le choix par défaut) : rien n'est créé, et le bandeau d'erreur rappelle les VM en cause. Renommez la VM dans le lab, ou renommez ou supprimez la VM existante, puis déployez à nouveau.
+- **Reprendre ces VM** : quand c'est bien la même machine, par exemple un lab déployé avant que HV-LAB ne range ses VM dans un groupe. Les VM reprises rejoignent le groupe du lab.
 
 !!! note "Les VM ne sont pas démarrées"
     Seul le contrôleur de domaine reste démarré après le déploiement. Sélectionnez les VM du lab (le filtre **Groupe** les affiche), puis utilisez **Démarrer en séquence** : elles démarrent une à une, par ordre de nom. Voir [Plusieurs VM à la fois](virtual-machines.md#plusieurs-vm-a-la-fois).
@@ -53,6 +61,22 @@ Quand une ligne est **impossible**, rien n'est déployé. Déployer à nouveau l
 - dans le menu **⋯** d'une ligne, ou son menu du clic droit : il exporte cette VM, ou les VM sélectionnées quand la ligne fait partie d'une sélection multiple.
 
 HV-LAB écrit `<dossier des VM>\Blueprints\<nom>.json`, nommé d'après le groupe des VM, sinon d'après le début commun de leurs noms ; un fichier existant n'est jamais écrasé (`<nom>-2.json`…). La page **Labs** s'ouvre ensuite sur ce lab : son commutateur, son NAT et, pour chaque VM, son image de base, sa mémoire, ses processeurs, son IP fixe et ses étiquettes. Renseignez le mot de passe avant de le déployer.
+
+## Importer un blueprint
+
+**Importer**, en haut de la page **Labs** ou sur la page vide, ajoute à la liste un blueprint gardé ailleurs : un fichier reçu d'un collègue, exporté depuis un autre hôte ou rangé sur un partage.
+
+1. Cliquez sur **Importer** et choisissez le fichier `.json`.
+2. HV-LAB le lit et le vérifie comme un blueprint enregistré. Un fichier qui n'est pas du JSON, ou qui décrit un lab incomplet (sans VM, IP invalide…), est refusé : le bandeau d'erreur donne la raison, et rien n'est copié.
+3. Le fichier est copié tel quel, commentaires compris, dans `<dossier des VM>\Blueprints\<nom du lab>.json`. L'original reste où il était. Le lab s'ouvre dans l'éditeur.
+
+Quand un blueprint de la liste décrit déjà un lab du même nom, HV-LAB demande quoi faire :
+
+- **Garder les deux** (le choix par défaut) : l'import reçoit un autre nom de fichier (`<nom>-2.json`…) ;
+- **Remplacer** : l'import écrase le blueprint existant ;
+- **Annuler** : rien ne change.
+
+Un fichier importé peut avoir un mot de passe vide, comme un export : renseignez-le avant de déployer. Cliquez ensuite sur **Vérifier le plan** : les images de base et les VM de cet hôte ne sont pas forcément celles de l'auteur du fichier.
 
 ## Format du fichier
 

@@ -120,7 +120,9 @@ public static class Win32FolderPicker
     }
 
     /// <summary>
-    /// Shows a file-open dialog owned by <paramref name="hwnd"/>.
+    /// Shows a file-open dialog owned by <paramref name="hwnd"/>, listing only the files that match
+    /// <paramref name="filterExt"/> (patterns separated by ';', such as "*.vhdx;*.vhd"), shown as
+    /// <paramref name="filterName"/>; no filter lists every file.
     /// Returns the selected path, or <c>null</c> if the user cancelled.
     /// </summary>
     public static string? PickFile(IntPtr hwnd, string? title = null,
@@ -140,12 +142,33 @@ public static class Win32FolderPicker
         if (title is not null)
             dialog.SetTitle(title);
 
-        hr = dialog.Show(hwnd);
-        if (hr == CANCELLED) return null;
-        if (hr != S_OK) return null;
+        // One COMDLG_FILTERSPEC { LPCWSTR pszName; LPCWSTR pszSpec; }, kept alive until the dialog closes
+        IntPtr name = IntPtr.Zero, spec = IntPtr.Zero, filters = IntPtr.Zero;
+        try
+        {
+            if (!string.IsNullOrWhiteSpace(filterExt))
+            {
+                name    = Marshal.StringToCoTaskMemUni(string.IsNullOrWhiteSpace(filterName) ? filterExt : filterName);
+                spec    = Marshal.StringToCoTaskMemUni(filterExt);
+                filters = Marshal.AllocCoTaskMem(2 * IntPtr.Size);
+                Marshal.WriteIntPtr(filters, 0, name);
+                Marshal.WriteIntPtr(filters, IntPtr.Size, spec);
+                dialog.SetFileTypes(1, filters);
+            }
 
-        dialog.GetResult(out IShellItem item);
-        item.GetDisplayName(SIGDN_FILESYSPATH, out string path);
-        return path;
+            hr = dialog.Show(hwnd);
+            if (hr == CANCELLED) return null;
+            if (hr != S_OK) return null;
+
+            dialog.GetResult(out IShellItem item);
+            item.GetDisplayName(SIGDN_FILESYSPATH, out string path);
+            return path;
+        }
+        finally
+        {
+            Marshal.FreeCoTaskMem(filters);
+            Marshal.FreeCoTaskMem(spec);
+            Marshal.FreeCoTaskMem(name);
+        }
     }
 }

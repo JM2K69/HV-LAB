@@ -1,0 +1,92 @@
+# Import recovered VMs (HVLab-Relink)
+
+HV-LAB does not import VMs into Hyper-V. For a recovered VM folder, copied from another host or restored from a backup, use **HVLab-Relink**, installed with HV-LAB:
+
+- the **HV-LAB Relink** window, in the Start menu (`C:\Program Files\HV-LAB\HVLab-Relink.exe`);
+- the same on the command line, for scripts: `HVLab-Relink-Cli.exe`.
+
+A VM created by HV-LAB runs on a differencing disk, which keeps the path of its base, for example `C:\HV-LAB\BaseImages\BASE_WS2025_10.0.26100_64.vhdx`. When the bases are not in the same place on the new host, the VM no longer starts: "the chain of virtual hard disks is broken". HVLab-Relink:
+
+1. finds the disks whose parent is missing;
+2. finds each base by its file name, in the base image folders;
+3. restores the link with `Set-VHD -ParentPath`. Hyper-V checks that the file found is the original base, with the identifier kept in the VM's disk. Another base with the same name, even one built from the same ISO, is refused;
+4. imports the VM into Hyper-V, in place and with the same identifier (`Import-VM`).
+
+Like HV-LAB, it asks for administrator rights.
+
+## In the window
+
+1. Choose **Import a recovered folder**.
+2. **Recovered folder**: the folder that holds the VMs (**Browse…** button). It is searched with its sub-folders: it can hold several VMs. A VM configuration is a `.vmcx` file in a `Virtual Machines` folder.
+3. **Base image folders**: the base images folder of the [Settings](settings.md) is already there. **Add…** adds others, separated by `;`. The recovered folder is searched next, in case the base was copied with the VM.
+4. **Network adapters without a switch**: the switch for the adapters whose switch does not exist on this host, or **Disconnect them**.
+5. **Analyze** (F5). Nothing is changed: a card shows for each VM, with the missing base, the base found, and what the import will change (network adapter, missing ISO image). A last card, **Other disks of the folder**, groups the disks that belong to no VM.
+6. The ready cards are ticked. Untick the ones you do not want, then **Apply** and confirm.
+
+Each card then shows its result: **Imported**, the number of links restored, or why Hyper-V refused.
+
+| Card state | Meaning |
+|---|---|
+| Ready | The bases are found: the VM can be imported. |
+| Blocked | A base is not found, or several files have its name: the details say which. Add the right folder to the base image folders, then analyze again. |
+| Already registered in Hyper-V | A VM with the same identifier exists: it is not changed. |
+| Running | Repair mode: stop the VM, then analyze again. |
+
+Changing the folder or the mode clears the result: analyze again before you apply.
+
+## Repair registered VMs
+
+When you move the base images folder, the registered VMs lose their base the same way. Choose **Repair registered VMs**, give the base image folders, then **Analyze**: one card per VM whose disk no longer finds its base. A running VM is not changed.
+
+## When a VM is imported
+
+- a network adapter whose switch is missing is connected to the chosen switch, or disconnected;
+- a missing ISO image is ejected from the DVD drive;
+- a disk stored elsewhere in the recovered folder is found by its name;
+- a VM already registered in Hyper-V, with the same identifier, is skipped;
+- a VM with a link that cannot be restored is not imported: it would not start.
+
+Checkpoints are kept. The files stay where they are: choose where the recovered folder lives before the import.
+
+## On the command line
+
+`HVLab-Relink-Cli.exe` does the same, from an **elevated PowerShell**:
+
+```powershell
+& "C:\Program Files\HV-LAB\HVLab-Relink-Cli.exe" import E:\Recovered-VMs
+```
+
+Without `--apply`, nothing is changed: the program shows what it would do for each VM.
+
+```text
+VM "SRV-01": E:\Recovered-VMs\SRV-01\Virtual Machines\1C99DA8D-….vmcx
+  Disk E:\Recovered-VMs\SRV-01\Virtual Hard Disks\SRV-01.vhdx
+    missing parent: C:\HV-LAB\BaseImages\BASE_WS2025_10.0.26100_64.vhdx
+    found         : D:\Hyper-V\Bases\BASE_WS2025_10.0.26100_64.vhdx
+  Network card: Could not find Ethernet switch 'LAN'.
+    it will be disconnected (--switch to connect it to a switch).
+  -> can be imported.
+
+Nothing was changed. Run again with --apply to apply.
+```
+
+Run the same command again with `--apply` to restore the links and import the VMs. To repair the registered VMs:
+
+```powershell
+& "C:\Program Files\HV-LAB\HVLab-Relink-Cli.exe" repair --bases D:\Hyper-V\Bases
+& "C:\Program Files\HV-LAB\HVLab-Relink-Cli.exe" repair --bases D:\Hyper-V\Bases --apply
+```
+
+| Option | Role |
+|---|---|
+| `--bases <folder>` | Folder to look for the bases in, sub-folders included. Repeatable. Default: the base images folder of the [Settings](settings.md). |
+| `--switch <name>` | `import`: switch for the network cards whose switch does not exist on this host. Without this option, those cards are disconnected. |
+| `--vm <name>` | `repair`: only this VM. Repeatable. Default: every VM. |
+| `--apply` | Applies the changes. |
+
+| Exit code | Meaning |
+|---|---|
+| 0 | Everything is done, or there is nothing to do. Without `--apply`, everything can be done. |
+| 1 | At least one link or VM could not be handled. The details are shown. |
+| 2 | Wrong command line, folder or switch not found. |
+| 3 | PowerShell is not elevated. |

@@ -58,6 +58,7 @@ Application de bureau **WinUI 3 / .NET 10** pour monter et faire tourner des lab
   - états vides et bandeaux d'erreur ;
   - noms accessibles sur les boutons, Ctrl+F pour rechercher, F5 pour actualiser, Suppr pour supprimer la sélection.
 - **Interface français / anglais**, changement de langue instantané.
+- **HV-LAB Relink** (sa propre fenêtre dans le menu Démarrer, installée avec l'application ; `HVLab-Relink-Cli.exe` pour les scripts) : importe dans Hyper-V les VM d'un dossier récupéré, après avoir relié leurs disques différentiels aux bases là où elles sont maintenant (Hyper-V vérifie que c'est la même base), ou répare les VM enregistrées dont la base a changé de dossier. Rien n'est modifié avant **Appliquer**.
 - **Mises à jour** : au démarrage, une release GitHub plus récente est proposée dans une fenêtre ; la mise à jour est téléchargée, son empreinte SHA-256 vérifiée, puis installée, et l'application redémarre (Paramètres > Mises à jour pour rechercher tout de suite ou désactiver).
 
 Toutes les opérations longues sont annulables. Les saisies sont validées avant d'atteindre PowerShell, et aucun script n'est écrit dans `%TEMP%`.
@@ -144,6 +145,8 @@ HV-LAB/
 │   ├── Services/               PowerShellRunner, HyperVService, VhdxService, NatService,
 │   │                           AnswerFileGenerator, InputValidator, LocalizationService (FR/EN)…
 │   └── ViewModels/             Un par page + bases communes (PageViewModelBase, VmCreationViewModelBase)
+├── HVLab.Relink/               HVLab-Relink.exe : fenêtre d'import de VM récupérées, liens vers les bases
+├── HVLab.Relink.Cli/           HVLab-Relink-Cli.exe : la même chose en ligne de commande
 ├── HVLab.Core.Tests/           Tests xUnit
 ├── Install.ps1                 Installation / désinstallation (Program Files + raccourcis)
 ├── Directory.Build.props       Version de l'application

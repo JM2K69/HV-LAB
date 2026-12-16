@@ -304,7 +304,7 @@ public sealed class UpdateService(HttpClient http, string? updatesFolder = null)
     /// </summary>
     internal static string InstallerCommand(string folder, string destination, string log)
     {
-        static string Q(string s) => "'" + s.Replace("'", "''") + "'";
+        static string Q(string s) => "'" + PowerShellRunner.Esc(s) + "'";   // also doubles ‘ ’ ‚ ‛, quotes for PowerShell too
         destination = Path.TrimEndingDirectorySeparator(destination);
         var installer = Path.Combine(folder, InstallerName);
         var exe = Path.Combine(destination, ExeName);

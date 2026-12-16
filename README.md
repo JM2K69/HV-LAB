@@ -58,6 +58,7 @@ A **WinUI 3 / .NET 10** desktop application to build and run Microsoft Hyper-V l
   - empty states and error banners;
   - accessible names on buttons, Ctrl+F to search, F5 to refresh, Del to delete the selection.
 - **French / English** interface, switchable live.
+- **HV-LAB Relink** (its own window in the Start menu, installed with the app; `HVLab-Relink-Cli.exe` for scripts): imports into Hyper-V the VMs of a recovered folder, after pointing their differencing disks at the base images where they now are (Hyper-V checks it is the same base), or repairs registered VMs whose base moved. Nothing changes before **Apply**.
 - **Updates**: at startup, a newer GitHub release is offered in a popup; the update is downloaded, its SHA-256 checked, then installed, and the app starts again (Settings > Updates to check now or turn it off).
 
 All long operations can be cancelled, all inputs are validated before reaching PowerShell, and scripts are never written to `%TEMP%`.
@@ -144,6 +145,8 @@ HV-LAB/
 │   ├── Services/               PowerShellRunner, HyperVService, VhdxService, NatService,
 │   │                           AnswerFileGenerator, InputValidator, LocalizationService (FR/EN)…
 │   └── ViewModels/             One per page + shared bases (PageViewModelBase, VmCreationViewModelBase)
+├── HVLab.Relink/               HVLab-Relink.exe: window that imports recovered VMs, links to the bases
+├── HVLab.Relink.Cli/           HVLab-Relink-Cli.exe: the same on the command line
 ├── HVLab.Core.Tests/           xUnit tests
 ├── Install.ps1                 Install / uninstall (Program Files + shortcuts)
 ├── Directory.Build.props       Application version

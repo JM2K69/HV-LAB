@@ -1,4 +1,5 @@
 using HVLab.Helpers;
+using HVLab.Services;
 using HVLab.ViewModels;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
@@ -17,6 +18,14 @@ public sealed partial class LabsPage : Page
     {
         base.OnNavigatedTo(e);
         _ = ViewModel.LoadAsync();   // also opens a blueprint the VM list just exported
+    }
+
+    /// <summary>A blueprint .json chosen anywhere (the Win32 dialog: the WinRT picker does not open in an elevated app).</summary>
+    private async void Import_Click(object sender, RoutedEventArgs e)
+    {
+        var hwnd = WinRT.Interop.WindowNative.GetWindowHandle(App.MainAppWindow);
+        var file = Win32FolderPicker.PickFile(hwnd, LocalizationService.T("LABS_ImportTitle"), "JSON", "*.json");
+        if (file is not null) await ViewModel.ImportCommand.ExecuteAsync(file);
     }
 
     // Explorer and Notepad run as the user, not elevated

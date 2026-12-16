@@ -140,7 +140,11 @@ public sealed record LabStep(string Kind, string Name, string Action, string Det
 /// <summary>Plans, deploys and exports <see cref="LabBlueprint"/>s with the existing Hyper-V, NAT and base image services.</summary>
 public sealed class LabBlueprintService(IHyperVService hv, INatService nat, IVhdxService vhdx)
 {
-    public const string Create = "create", Exists = "exists", Missing = "missing";
+    /// <summary>
+    /// Plan actions. <see cref="Conflict"/>: a VM of that name is already on the host, outside the lab (not in its
+    /// group); deploying would take it as it is, so the user is asked first.
+    /// </summary>
+    public const string Create = "create", Exists = "exists", Missing = "missing", Conflict = "conflict";
 
     /// <summary>Folders of the base images and of the new VMs (the Settings ones; set by the tests).</summary>
     public Func<string> BaseFolder { get; init; } = () => AppSettings.Current.BaseImagesFolder;
@@ -166,13 +170,21 @@ public sealed class LabBlueprintService(IHyperVService hv, INatService nat, IVhd
             steps.Add(new("nat", $"{lab.Name}-NAT", Create, NatService.NetworkPrefix(n.Gateway, n.PrefixLength)));
         foreach (var vm in lab.Vms)
         {
-            var exists = vms.Any(v => v.Name.Equals(vm.Name, StringComparison.OrdinalIgnoreCase));
-            if (exists)
-                steps.Add(new("vm", vm.Name, Exists, ""));
+            var existing = vms.FirstOrDefault(v => v.Name.Equals(vm.Name, StringComparison.OrdinalIgnoreCase));
+            var exists = existing is not null;
+            if (existing is not null)
+                steps.Add(existing.GroupName.Equals(lab.Name, StringComparison.OrdinalIgnoreCase)
+                    ? new("vm", vm.Name, Exists, "")
+                    // A namesake outside the lab: deploying would take it as it is (its own system, password, network)
+                    : new("vm", vm.Name, Conflict, existing.GroupName.Length > 0 ? T("LAB_VmTakenGroup", existing.GroupName)
+                                                                                 : T("LAB_VmTaken")));
             else if (PickBase(bases, vm.Base) is not { } b)
                 steps.Add(new("vm", vm.Name, Missing, T("LAB_NoBase", vm.Base)));
             else if (vm == dc && !IsServer(b))
                 steps.Add(new("vm", vm.Name, Missing, T("LAB_DcNeedsServer", vm.Name)));
+            // The disk of a VM deleted without its files: Hyper-V would refuse to create it again
+            else if (DiskOf(vm.Name) is var disk && File.Exists(disk))
+                steps.Add(new("vm", vm.Name, Missing, T("LAB_DiskTaken", disk)));
             else
                 steps.Add(new("vm", vm.Name, Create, $"{b.Name} · {vm.MemoryMB} MB · {vm.Cpu} vCPU{(vm.Ip is { Length: > 0 } ip ? " · " + ip : "")}"));
             // An existing DC is checked (and promoted if it is not yet) before members that join are created
@@ -184,9 +196,13 @@ public sealed class LabBlueprintService(IHyperVService hv, INatService nat, IVhd
 
     private static bool IsServer(BaseVhdx b) => !b.IsLinux && b.OsIdentifier.Contains("Server", StringComparison.OrdinalIgnoreCase);
 
+    /// <summary>The differencing disk a new VM gets: &lt;VMs folder&gt;\name\Virtual Hard Disks\name.vhdx.</summary>
+    private string DiskOf(string vmName) => Path.Combine(VmsFolder(), vmName, "Virtual Hard Disks", vmName + ".vhdx");
+
     /// <summary>
     /// Creates what the plan says (switch, NAT, VMs in order), then groups the lab's VMs. A domain controller comes
     /// first: it is started and promoted before the members, which then join its domain during their own setup.
+    /// A <see cref="Conflict"/> VM is taken as it is, like an existing one: the page asks the user before.
     /// </summary>
     public async Task DeployAsync(LabBlueprint lab, IProgress<string>? progress = null, CancellationToken ct = default)
     {
@@ -206,13 +222,24 @@ public sealed class LabBlueprintService(IHyperVService hv, INatService nat, IVhd
         }
 
         var toCreate = lab.Vms.Where(v => plan.Any(s => s.Kind == "vm" && s.Name == v.Name && s.Action == Create)).ToList();
-        if (lab.DomainController is { } dc && lab.Domain is { } domain)
+        var created = new List<string>();
+        try
         {
-            var newDc = toCreate.Remove(dc);
-            if (newDc) await CreateVmAsync(lab, dc, bases, progress, ct);
-            if (newDc || toCreate.Any(v => v.Join)) await EnsureDomainControllerAsync(lab, dc, domain, progress, ct);
+            if (lab.DomainController is { } dc && lab.Domain is { } domain)
+            {
+                var newDc = toCreate.Remove(dc);
+                if (newDc) { await CreateVmAsync(lab, dc, bases, progress, ct); created.Add(dc.Name); }
+                if (newDc || toCreate.Any(v => v.Join)) await EnsureDomainControllerAsync(lab, dc, domain, progress, ct);
+            }
+            foreach (var vm in toCreate) { await CreateVmAsync(lab, vm, bases, progress, ct); created.Add(vm.Name); }
         }
-        foreach (var vm in toCreate) await CreateVmAsync(lab, vm, bases, progress, ct);
+        catch (Exception) when (created.Count > 0)
+        {
+            // The VMs created so far join the lab group: deploying again finds them in the lab, not as namesakes
+            try { await hv.AddToGroupAsync(lab.Name, created); }
+            catch (Exception) { /* the first error is the one to report */ }
+            throw;
+        }
 
         progress?.Report(T("VM_Grouping", lab.Name));
         await hv.AddToGroupAsync(lab.Name, lab.Vms.Select(v => v.Name).ToList());

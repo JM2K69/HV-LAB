@@ -91,6 +91,9 @@ jobs:
 
           # Sanity checks: the app crashes at startup without its compiled XAML
           if (-not (Test-Path "$stage/HVLab.exe")) { throw 'HVLab.exe missing from the publish output' }
+          foreach ($file in 'HVLab-Relink.exe', 'HVLab-Relink-Cli.exe', 'RelinkWindow.xbf') {
+            if (-not (Test-Path "$stage/$file")) { throw "$file missing from the publish output" }
+          }
           if (-not (Get-ChildItem $stage -Recurse -Filter *.xbf)) { throw 'No .xbf in the publish output' }
 
           $zip = Join-Path $env:RUNNER_TEMP "$name.zip"
@@ -146,8 +149,8 @@ jobs:
                Unblock-File .\Install.ps1
                .\Install.ps1            # options : -DesktopShortcut  -EnableHyperV  -SelfSign
                ```
-               L'application est copiée dans `C:\Program Files\HV-LAB`, avec un raccourci dans le menu Démarrer
-               et une entrée dans Paramètres > Applications.
+               L'application est copiée dans `C:\Program Files\HV-LAB`, avec les raccourcis de HV-LAB et de HV-LAB Relink
+               (import de VM récupérées) dans le menu Démarrer, et une entrée dans Paramètres > Applications.
             3. Désinstallation : Paramètres > Applications, ou `& "C:\Program Files\HV-LAB\Install.ps1" -Uninstall`
 
             Mise à jour : une version installée propose elle-même cette release au démarrage (ou Paramètres > Mises à jour).

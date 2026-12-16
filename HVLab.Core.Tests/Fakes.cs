@@ -189,6 +189,8 @@ internal sealed class FakeHyperVService : IHyperVService
     public Dictionary<string, (string Template, CloudInitSeed? Seed)> CreatedFirmware { get; } = [];
     /// <summary>Created VMs appear in the list (Off), as on a host.</summary>
     public bool AddCreatedVms { get; set; }
+    /// <summary>Creating the differencing VM of this name fails, as Hyper-V would.</summary>
+    public string? CreateFailsFor { get; set; }
 
     public Task CreateBlankVmAsync(string vmName, string switchName, long memoryMB, int cpuCount, int generation,
         string vmFolder, long diskSizeGB, bool secureBoot = true, bool pxeBoot = false, string? notes = null,
@@ -204,6 +206,7 @@ internal sealed class FakeHyperVService : IHyperVService
         string secureBootTemplate = BaseImageInfo.WindowsSecureBootTemplate, CloudInitSeed? cloudInit = null,
         IProgress<string>? progress = null, CancellationToken ct = default, string? staticMac = null)
     {
+        if (vmName == CreateFailsFor) throw new InvalidOperationException($"create {vmName} failed");
         CreatedNotes[vmName] = notes;
         CreatedAnswers[vmName] = answerFileContent;
         CreatedMacs[vmName] = staticMac;

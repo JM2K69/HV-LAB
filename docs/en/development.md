@@ -23,8 +23,9 @@ dotnet publish HVLab\HVLab.csproj -p:PublishProfile=HVLab-Release   # -> HVLab\p
 |---|---|---|
 | Unit | `dotnet test HVLab.Core.Tests` | View models, generators, validation, and every generated PowerShell script parsed by Windows PowerShell 5.1 with hostile values (quotes, `$()`, backticks). |
 | Live, read-only | `HVLAB_LIVE=1`, elevated | WMI results compared with the Hyper-V cmdlets on the host. Nothing is changed. |
-| Live, changes the host | `HVLAB_LIVE=2`, elevated | The read-only tests, plus round trips on real objects: power, settings, checkpoints and delete by GUID, a refused namesake, a NAT outside a /24, a switch type change. It creates and deletes only its own `HVLT-*` VMs, switches and NAT, even when a test fails. |
+| Live, changes the host | `HVLAB_LIVE=2`, elevated | The read-only tests, plus round trips on real objects: power, settings, checkpoints and delete by GUID, a refused namesake, a NAT outside a /24, a switch type change, and HVLab-Relink (a "recovered" VM whose base moved is imported and starts, then repaired, and a base of another identity is refused). It creates and deletes only its own `HVLT-*` VMs, switches and NAT, even when a test fails. |
 | Live, boots guests | `HVLAB_LIVE=3`, elevated, a `BASE_Windows*` image in the base images folder | Both levels above, plus a lab deployed from your bases: internal switch, NAT, a Windows VM and, when there is a Linux base, a Linux VM, with static IPs. It checks the group, the lab defaults and the static MAC, PowerShell Direct and a file copy into the Windows guest (computer name, IP, gateway, DNS), the SSH port of the Linux guest on its static IP, a lab checkpoint, and the export back to a blueprint. A second lab promotes a domain controller, and its member must join the domain. A creation cancelled during the unattend injection must leave nothing behind. About 20 minutes. |
+| Live, GitHub | `HVLAB_LIVE_GITHUB=1` | The update: reads the latest release, downloads its zip (about 90 MB), checks its SHA-256 checksum and extracts it into a temporary folder. |
 
 ```powershell
 # In an elevated PowerShell (3 = all levels; HVLAB_LIVE_BASES = another base images folder)
@@ -49,6 +50,8 @@ HV-LAB/
 │   ├── Services/           PowerShellRunner, HyperVService, VhdxService, NatService,
 │   │                       AnswerFileGenerator, InputValidator, LocalizationService (FR/EN)…
 │   └── ViewModels/         One per page, plus shared bases
+├── HVLab.Relink/           HVLab-Relink.exe (window), published into the same folder as the app
+├── HVLab.Relink.Cli/       HVLab-Relink-Cli.exe (command line), same folder
 ├── HVLab.Core.Tests/       xUnit tests
 ├── docs/                   This documentation (Zensical, English and French)
 ├── Install.ps1             Install / uninstall

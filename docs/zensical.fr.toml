@@ -25,6 +25,7 @@ nav = [
     { "Quick VM" = "guide/quick-vm.md" },
     { "Tableau de bord & VM" = "guide/virtual-machines.md" },
     { "Blueprints de lab" = "guide/labs.md" },
+    { "Importer des VM récupérées" = "guide/relink.md" },
     { "Paramètres" = "guide/settings.md" },
   ] },
   { "Résolution de problèmes" = "troubleshooting.md" },

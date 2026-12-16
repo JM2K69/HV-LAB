@@ -23,8 +23,9 @@ dotnet publish HVLab\HVLab.csproj -p:PublishProfile=HVLab-Release   # -> HVLab\p
 |---|---|---|
 | Unitaires | `dotnet test HVLab.Core.Tests` | View models, générateurs, validation, et chaque script PowerShell généré, passé au parseur de Windows PowerShell 5.1 avec des valeurs hostiles (apostrophes, `$()`, accents graves). |
 | Live, lecture seule | `HVLAB_LIVE=1`, en admin | Résultats WMI comparés aux cmdlets Hyper-V sur l'hôte. Rien n'est modifié. |
-| Live, modifie l'hôte | `HVLAB_LIVE=2`, en admin | Les tests en lecture seule, plus des allers-retours sur de vrais objets : alimentation, paramètres, points de contrôle et suppression par GUID, homonyme refusé, NAT hors /24, changement de type de commutateur. Il ne crée et ne supprime que ses propres VM, commutateurs et NAT `HVLT-*`, même si un test échoue. |
+| Live, modifie l'hôte | `HVLAB_LIVE=2`, en admin | Les tests en lecture seule, plus des allers-retours sur de vrais objets : alimentation, paramètres, points de contrôle et suppression par GUID, homonyme refusé, NAT hors /24, changement de type de commutateur, et HVLab-Relink (une VM « récupérée » dont la base a bougé est importée et démarre, puis réparée, et une base d'une autre identité est refusée). Il ne crée et ne supprime que ses propres VM, commutateurs et NAT `HVLT-*`, même si un test échoue. |
 | Live, démarre des invités | `HVLAB_LIVE=3`, en admin, une image `BASE_Windows*` dans le dossier des images de base | Les deux niveaux précédents, plus un lab déployé depuis vos bases : commutateur interne, NAT, une VM Windows et, s'il existe une base Linux, une VM Linux, en IP fixe. Il vérifie le groupe, les réglages de lab et la MAC statique, PowerShell Direct et la copie d'un fichier dans l'invité Windows (nom, IP, passerelle, DNS), le port SSH de l'invité Linux sur son IP fixe, un point de contrôle du lab et l'export en blueprint. Un second lab promeut un contrôleur de domaine, et son membre doit rejoindre le domaine. Une création annulée pendant l'injection de l'unattend ne doit rien laisser. Environ 20 minutes. |
+| Live, GitHub | `HVLAB_LIVE_GITHUB=1` | La mise à jour : lit la dernière release, télécharge son zip (environ 90 Mo), vérifie son empreinte SHA-256 et l'extrait dans un dossier temporaire. |
 
 ```powershell
 # Dans un PowerShell administrateur (3 = tous les niveaux ; HVLAB_LIVE_BASES = un autre dossier de bases)
@@ -49,6 +50,8 @@ HV-LAB/
 │   ├── Services/           PowerShellRunner, HyperVService, VhdxService, NatService,
 │   │                       AnswerFileGenerator, InputValidator, LocalizationService (FR/EN)…
 │   └── ViewModels/         Un par page, plus des bases communes
+├── HVLab.Relink/           HVLab-Relink.exe (fenêtre), publié dans le même dossier que l'application
+├── HVLab.Relink.Cli/       HVLab-Relink-Cli.exe (ligne de commande), même dossier
 ├── HVLab.Core.Tests/       Tests xUnit
 ├── docs/                   Cette documentation (Zensical, anglais et français)
 ├── Install.ps1             Installation / désinstallation

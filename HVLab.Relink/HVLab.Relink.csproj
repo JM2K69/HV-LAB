@@ -1,0 +1,92 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    HVLab-Relink.exe: the window of HVLab-Relink, shipped next to HVLab.exe (HV-LAB imports no VM). It imports the VMs
+    of a recovered folder after pointing their differencing disks at the bases, or repairs the links of registered VMs.
+    The logic is in HVLab.Core (RelinkViewModel, VmRelinkService), shared with HVLab-Relink-Cli.exe.
+    Published by HVLab.csproj into the same self-contained folder: same packages and versions as the app, so every
+    shared file is the very same; its own files (HVLab-Relink.*, RelinkApp.xbf, RelinkWindow.xbf) have names the app
+    does not use.
+  -->
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows10.0.19041.0</TargetFramework>
+    <TargetPlatformVersion>10.0.19041.0</TargetPlatformVersion>
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <UseWinUI>true</UseWinUI>
+    <WindowsSdkPackageVersion>10.0.19041.57</WindowsSdkPackageVersion>
+    <RootNamespace>HVLab.Relink</RootNamespace>
+    <AssemblyName>HVLab-Relink</AssemblyName>
+    <GenerateAppxPackageOnBuild>false</GenerateAppxPackageOnBuild>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <WindowsPackageType>None</WindowsPackageType>
+    <SatelliteResourceLanguages>en;fr</SatelliteResourceLanguages>
+    <ApplicationIcon>..\HVLab\Images\AppIcon.ico</ApplicationIcon>
+    <DefineConstants>$(DefineConstants);DISABLE_XAML_GENERATED_MAIN</DefineConstants>
+    <EnableMsixTooling>true</EnableMsixTooling>
+    <WindowsAppSDKSelfContained>true</WindowsAppSDKSelfContained>
+    <SelfContained>true</SelfContained>
+    <Company>HV-LAB</Company>
+    <Product>HV-LAB Manager</Product>
+    <Description>HV-LAB Relink: import recovered VMs and restore the links of their disks to the base images</Description>
+    <Copyright>Copyright © 2026</Copyright>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(Configuration)' == 'Release'">
+    <Optimize>true</Optimize>
+    <DebugType>none</DebugType>
+    <DebugSymbols>false</DebugSymbols>
+    <PublishSingleFile>false</PublishSingleFile>
+    <PublishTrimmed>false</PublishTrimmed>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.WindowsAppSDK" Version="1.8.260921001" />
+    <PackageReference Include="Microsoft.Windows.SDK.BuildTools" Version="10.0.26100.7705" />
+    <PackageReference Include="CommunityToolkit.Mvvm" Version="8.4.2" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\HVLab.Core\HVLab.Core.csproj" />
+  </ItemGroup>
+  <!-- The application file is not named App.xaml: without this, the SDK compiles it as a page, the application gets
+       no XAML type provider and XamlControlsResources fails to load (XamlParseException 0x802B000A at startup) -->
+  <ItemGroup>
+    <Page Remove="RelinkApp.xaml" />
+    <ApplicationDefinition Include="RelinkApp.xaml" />
+  </ItemGroup>
+  <!-- UI helpers of the app, compiled here too -->
+  <ItemGroup>
+    <Compile Include="..\HVLab\Services\DialogService.cs" Link="Shared\DialogService.cs" />
+    <Compile Include="..\HVLab\Services\LocalizationHelper.cs" Link="Shared\LocalizationHelper.cs" />
+    <Compile Include="..\HVLab\Helpers\Win32FolderPicker.cs" Link="Shared\Win32FolderPicker.cs" />
+  </ItemGroup>
+  <ItemGroup>
+    <Content Include="..\HVLab\Images\AppIcon.ico" Link="Images\AppIcon.ico" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="..\HVLab\Images\Square44x44Logo.png" Link="Images\Square44x44Logo.png" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+  <!-- Same fix-ups as HVLab.csproj: manifest stamped with the version, compiled XAML copied into the publish folder
+       (dotnet publish omits the .xbf of an unpackaged WinUI app, which then crashes at startup) -->
+  <Target Name="HvlStampManifestVersion" BeforeTargets="BeforeBuild">
+    <PropertyGroup>
+      <_HvlManifestOut>$(IntermediateOutputPath)app.manifest</_HvlManifestOut>
+      <_HvlManifestText>$([System.IO.File]::ReadAllText('$(MSBuildProjectDirectory)\app.manifest'))</_HvlManifestText>
+      <_HvlManifestText>$([System.Text.RegularExpressions.Regex]::Replace('$(_HvlManifestText)', 'assemblyIdentity version="[^"]*"', 'assemblyIdentity version="$(VersionPrefix).0"'))</_HvlManifestText>
+    </PropertyGroup>
+    <WriteLinesToFile File="$(_HvlManifestOut)" Lines="$(_HvlManifestText)" Overwrite="true" WriteOnlyWhenDifferent="true" />
+    <PropertyGroup>
+      <ApplicationManifest>$(_HvlManifestOut)</ApplicationManifest>
+    </PropertyGroup>
+  </Target>
+
+  <Target Name="HvlCopyXbf" AfterTargets="Publish">
+    <PropertyGroup>
+      <_HvlPublishDir>$([MSBuild]::NormalizeDirectory('$(MSBuildProjectDirectory)', '$(PublishDir)'))</_HvlPublishDir>
+      <_HvlOutDir>$([MSBuild]::NormalizeDirectory('$(MSBuildProjectDirectory)', '$(OutDir)'))</_HvlOutDir>
+    </PropertyGroup>
+    <ItemGroup>
+      <_HvlXbf Include="$(_HvlOutDir)**\*.xbf" />
+    </ItemGroup>
+    <Copy SourceFiles="@(_HvlXbf)" DestinationFiles="@(_HvlXbf->'$(_HvlPublishDir)%(RecursiveDir)%(Filename)%(Extension)')" SkipUnchangedFiles="true" />
+    <Error Condition="'@(_HvlXbf)' == ''" Text="HV-LAB: no .xbf found in $(_HvlOutDir) — HVLab-Relink.exe would crash at startup." />
+  </Target>
+</Project>

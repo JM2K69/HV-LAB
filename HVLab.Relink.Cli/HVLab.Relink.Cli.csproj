@@ -1,0 +1,23 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    HVLab-Relink-Cli.exe: command-line version of HVLab-Relink (the window), for scripts. It imports the VMs of a
+    recovered folder after pointing their differencing disks at the bases, or repairs the links of registered VMs.
+    Published by HVLab.csproj into the same self-contained folder: it shares its .NET runtime.
+  -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <!-- Same target as the app: the packages resolve to the very files of the shared folder (CommunityToolkit.Mvvm
+         has a Windows build), so neither program ever loads a file published for the other -->
+    <TargetFramework>net10.0-windows10.0.19041.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <RootNamespace>HVLab.Relink.Cli</RootNamespace>
+    <AssemblyName>HVLab-Relink-Cli</AssemblyName>
+    <Product>HV-LAB Manager</Product>
+    <Description>HV-LAB Relink (command line): import recovered VMs and restore the links of their disks to the base images</Description>
+    <ApplicationIcon>..\HVLab\Images\AppIcon.ico</ApplicationIcon>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\HVLab.Core\HVLab.Core.csproj" />
+  </ItemGroup>
+</Project>

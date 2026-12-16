@@ -7,7 +7,7 @@ namespace HVLab.Core.Tests;
 /// <summary>The graphical lab editor: pick bases, sizes and network in the form, and it writes the JSON.</summary>
 public class LabsViewModelTests
 {
-    private static (LabsViewModel Vm, FakeHyperVService Hv, FakeDialogService Dialogs, string Folder) Editor()
+    private static (LabsViewModel Vm, FakeHyperVService Hv, FakeDialogService Dialogs, string Folder) Editor(bool answer = true)
     {
         var folder = Directory.CreateTempSubdirectory("hvlab-labs-").FullName;
         foreach (var name in new[] { "BASE_WindowsServer2025Standard_10.0.26100.4652_50", "BASE_LinuxAlma_9.6.0.0_40" })
@@ -22,7 +22,7 @@ public class LabsViewModelTests
         {
             BaseFolder = () => folder, VmsFolder = () => folder, GuestPoll = TimeSpan.Zero,
         };
-        var dialogs = new FakeDialogService();
+        var dialogs = new FakeDialogService(answer);
         return (new LabsViewModel(labs, hv, new VhdxService(new FakePowerShellRunner(_ => "[]")), dialogs), hv, dialogs, folder);
     }
 
@@ -179,5 +179,175 @@ public class LabsViewModelTests
         Assert.True(vm.HasEditor);
         Assert.Equal("EXPORTED", vm.LabName);
         Assert.Null(labs.RequestedFile);                                 // opened once
+    }
+
+    // ─── Import ─────────────────────────────────────────────────────────────
+
+    /// <summary>A blueprint received from someone: commented, its password left empty.</summary>
+    private const string Shared = """
+        // Shared by a colleague: the comments stay in the copy
+        { "name": "SHARED", "switch": "LAN", "password": "", "vms": [ { "name": "S01", "base": "LinuxAlma*" } ] }
+        """;
+
+    /// <summary>A file outside the Blueprints folder (Downloads, a share…).</summary>
+    private static string Elsewhere(string content, string name = "shared.json")
+    {
+        var file = Path.Combine(Directory.CreateTempSubdirectory("hvlab-import-").FullName, name);
+        File.WriteAllText(file, content);
+        return file;
+    }
+
+    [Fact]
+    public async Task An_imported_blueprint_is_copied_into_the_folder_and_opened()
+    {
+        var (vm, _, dialogs, folder) = Editor();
+        await vm.LoadAsync();
+        var file = Elsewhere(Shared);
+
+        Assert.True(await vm.ImportAsync(file));
+        var copy = Path.Combine(folder, "Blueprints", "SHARED.json");
+        Assert.Equal(Shared, File.ReadAllText(copy));                    // copied as is, comments and all
+        Assert.True(File.Exists(file));                                  // the original stays where it was
+        Assert.Equal("SHARED", Assert.Single(vm.Files).Name);
+        Assert.Equal("SHARED", vm.SelectedFile?.Name);
+        Assert.True(vm.HasEditor);
+        Assert.Equal(("SHARED", "S01"), (vm.LabName, vm.Vms.Single().Name));
+        Assert.False(vm.IsDirty);
+        Assert.Equal(LocalizationService.T("LABS_Imported", "SHARED", "SHARED.json"), vm.SuccessMessage);
+        Assert.Equal(0, dialogs.Calls);                                  // no namesake: nothing to ask
+    }
+
+    [Theory]
+    [InlineData("this is not JSON", null)]
+    [InlineData("""{ "name": "EMPTY", "switch": "LAN", "vms": [] }""", "LAB_ErrNoVm")]
+    [InlineData("""{ "name": "BAD", "switch": "LAN", "vms": [ { "name": "A", "base": "LinuxAlma*", "ip": "10.0.0.999" } ] }""", "LAB_ErrIp")]
+    public async Task An_invalid_file_is_not_imported_and_says_why(string content, string? key)
+    {
+        var (vm, _, _, folder) = Editor();
+        await vm.LoadAsync();
+
+        Assert.False(await vm.ImportAsync(Elsewhere(content, "broken.json")));
+        Assert.True(vm.HasError);
+        Assert.StartsWith(LocalizationService.T("LABS_ImportInvalid", "broken.json", "").TrimEnd(), vm.ErrorMessage);
+        if (key is not null) Assert.Contains(LocalizationService.T(key, "A"), vm.ErrorMessage);
+        Assert.False(Directory.Exists(Path.Combine(folder, "Blueprints")) && Directory.GetFiles(Path.Combine(folder, "Blueprints")).Length > 0);
+        Assert.Empty(vm.Files);
+        Assert.True(vm.HasNoEditor);
+        Assert.False(vm.HasSuccess);
+    }
+
+    [Theory]
+    [InlineData(DialogChoice.Primary)]      // keep both: the import gets a free file name
+    [InlineData(DialogChoice.Secondary)]    // replace the listed blueprint
+    [InlineData(DialogChoice.None)]         // cancel: nothing changes
+    public async Task A_lab_of_the_same_name_is_kept_beside_or_replaced(DialogChoice choice)
+    {
+        var (vm, _, dialogs, folder) = Editor();
+        var blueprints = Path.Combine(folder, "Blueprints");
+        Directory.CreateDirectory(blueprints);
+        var listed = Path.Combine(blueprints, "SHARED.json");
+        var before = new LabBlueprint { Name = "shared", Switch = "LAN", Vms = [new LabVm { Name = "OLD", Base = "LinuxAlma*" }] }.ToJson();
+        File.WriteAllText(listed, before);
+        await vm.LoadAsync();
+        dialogs.Choice = choice;
+
+        var imported = await vm.ImportAsync(Elsewhere(Shared));
+
+        Assert.Equal(1, dialogs.Calls);
+        Assert.Contains("SHARED", dialogs.LastContent);
+        Assert.Equal(LocalizationService.T("LABS_ImportKeepBoth"), dialogs.LastPrimaryButton);   // the safe default
+        Assert.Equal(choice != DialogChoice.None, imported);
+        var files = Directory.GetFiles(blueprints).Select(Path.GetFileName).Order().ToList();
+        switch (choice)
+        {
+            case DialogChoice.Primary:
+                Assert.Equal(["SHARED-2.json", "SHARED.json"], files);
+                Assert.Equal(before, File.ReadAllText(listed));
+                Assert.Equal(Shared, File.ReadAllText(Path.Combine(blueprints, "SHARED-2.json")));
+                Assert.Equal("SHARED-2", vm.SelectedFile?.Name);
+                break;
+            case DialogChoice.Secondary:
+                Assert.Equal(["SHARED.json"], files);
+                Assert.Equal(Shared, File.ReadAllText(listed));
+                Assert.Equal("S01", vm.Vms.Single().Name);
+                break;
+            default:
+                Assert.Equal(["SHARED.json"], files);
+                Assert.Equal(before, File.ReadAllText(listed));
+                Assert.True(vm.HasNoEditor);
+                Assert.False(vm.HasError);
+                break;
+        }
+    }
+
+    [Fact]
+    public async Task Importing_a_file_of_the_folder_only_opens_it()
+    {
+        var (vm, _, dialogs, folder) = Editor();
+        var blueprints = Path.Combine(folder, "Blueprints");
+        Directory.CreateDirectory(blueprints);
+        var file = Path.Combine(blueprints, "SHARED.json");
+        File.WriteAllText(file, Shared);
+        await vm.LoadAsync();
+
+        Assert.True(await vm.ImportAsync(file));
+        Assert.Equal(0, dialogs.Calls);                                  // not its own namesake
+        Assert.Single(Directory.GetFiles(blueprints));
+        Assert.Equal("SHARED", vm.LabName);
+    }
+
+    // ─── Deploying next to VMs of the same name ─────────────────────────────
+
+    [Fact]
+    public async Task Deploying_over_a_namesake_vm_asks_first_and_says_why_when_cancelled()
+    {
+        var (vm, hv, dialogs, _) = Editor(answer: false);
+        hv.Vms.Add(new VirtualMachine { Id = "ID-OLD-DC01", Name = "DC01", State = "Off", GroupName = "OLD-LAB" });
+        await vm.LoadAsync();
+        await vm.NewLabCommand.ExecuteAsync(null);                       // DC01, SRV01, WEB01
+        vm.Password = "Lab#2026";
+
+        await vm.DeployCommand.ExecuteAsync(null);
+
+        Assert.Contains("DC01", dialogs.LastContent);
+        Assert.Empty(hv.CreatedNotes);                                   // nothing created
+        Assert.Equal(LocalizationService.T("LABS_TakenCancelled", "DC01"), vm.ErrorMessage);
+        var dc = vm.Plan.Single(p => p.Name == "DC01");
+        Assert.Equal((LabBlueprintService.Conflict, LocalizationService.T("LAB_VmTakenGroup", "OLD-LAB")), (dc.Action, dc.Detail));
+    }
+
+    [Fact]
+    public async Task A_namesake_vm_the_user_accepts_is_taken_into_the_lab()
+    {
+        var (vm, hv, dialogs, _) = Editor();
+        hv.Vms.Add(new VirtualMachine { Id = "ID-DC01", Name = "DC01", State = "Off" });
+        await vm.LoadAsync();
+        await vm.NewLabCommand.ExecuteAsync(null);
+        vm.Password = "Lab#2026";
+
+        await vm.DeployCommand.ExecuteAsync(null);
+
+        Assert.Equal(1, dialogs.Calls);                                  // one question, with what will be created
+        Assert.StartsWith(LocalizationService.T("LABS_TakenText", "DC01", "LAB-AD") + "\n\n", dialogs.LastContent);
+        Assert.Equal(["SRV01", "WEB01"], hv.CreatedNotes.Keys.Order());  // DC01 is not created again
+        Assert.Contains("group LAB-AD DC01,SRV01,WEB01", hv.Calls);
+        Assert.True(vm.HasSuccess);
+        Assert.Equal(LabBlueprintService.Exists, vm.Plan.Single(p => p.Name == "DC01").Action);   // now in the lab
+    }
+
+    [Fact]
+    public async Task A_blocked_deployment_says_which_vm_and_why()
+    {
+        var (vm, hv, _, _) = Editor();
+        await vm.LoadAsync();
+        await vm.NewLabCommand.ExecuteAsync(null);
+        vm.Password = "Lab#2026";
+        vm.Vms[2].Base = "Ubuntu*";
+
+        await vm.DeployCommand.ExecuteAsync(null);
+
+        Assert.Equal($"{LocalizationService.T("LAB_CannotDeploy")} {LocalizationService.T("LAB_StepLine", "WEB01", LocalizationService.T("LAB_NoBase", "Ubuntu*"))}",
+                     vm.ErrorMessage);
+        Assert.Empty(hv.CreatedNotes);
     }
 }

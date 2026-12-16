@@ -18,7 +18,7 @@ Rien d'autre à installer : la version publiée est autonome, avec .NET 10 et le
     .\Install.ps1
     ```
 
-L'application est copiée dans `C:\Program Files\HV-LAB`, avec un raccourci dans le menu Démarrer. HV-LAB apparaît aussi dans **Paramètres > Applications**, avec sa version et son éditeur.
+L'application est copiée dans `C:\Program Files\HV-LAB`, avec un raccourci dans le menu Démarrer, ainsi qu'un pour [HV-LAB Relink](guide/relink.md), qui importe des VM récupérées. HV-LAB apparaît aussi dans **Paramètres > Applications**, avec sa version et son éditeur.
 
 !!! tip "Vérifier le téléchargement"
     Chaque release publie aussi un fichier `.sha256`. Comparez-le avec l'empreinte du zip :

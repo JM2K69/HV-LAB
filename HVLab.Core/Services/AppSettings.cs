@@ -81,6 +81,12 @@ public sealed class AppSettings
         catch (Exception) { /* not elevated: kept in memory for this session */ }
     }
 
+    /// <summary>
+    /// The settings of this Windows account without loading them as <see cref="Current"/> nor writing anything (for a
+    /// separate tool such as HVLab-Relink); defaults when there are none.
+    /// </summary>
+    public static AppSettings Peek() => ReadFile(SettingsFile) ?? ReadFile(AppData.LegacySettingsFile) ?? new AppSettings();
+
     /// <summary>Load settings from disk (async variant for non-UI contexts).</summary>
     public static Task LoadAsync() => Task.Run(Load);
 

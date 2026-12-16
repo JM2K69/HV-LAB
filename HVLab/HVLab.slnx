@@ -2,4 +2,6 @@
   <Project Path="HVLab.csproj" />
   <Project Path="../HVLab.Core/HVLab.Core.csproj" />
   <Project Path="../HVLab.Core.Tests/HVLab.Core.Tests.csproj" />
+  <Project Path="../HVLab.Relink/HVLab.Relink.csproj" />
+  <Project Path="../HVLab.Relink.Cli/HVLab.Relink.Cli.csproj" />
 </Solution>

@@ -18,7 +18,7 @@ There is nothing else to install. The release is self-contained and includes .NE
     .\Install.ps1
     ```
 
-The application is copied to `C:\Program Files\HV-LAB`, and a shortcut is added to the Start menu. HV-LAB also appears in **Settings > Apps**, with its version and publisher.
+The application is copied to `C:\Program Files\HV-LAB`, and a shortcut is added to the Start menu, together with one for [HV-LAB Relink](guide/relink.md), which imports recovered VMs. HV-LAB also appears in **Settings > Apps**, with its version and publisher.
 
 !!! tip "Checking the download"
     Each release also publishes a `.sha256` file. Compare it with the hash of the zip:

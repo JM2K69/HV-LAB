@@ -193,6 +193,14 @@ public class UpdateServiceTests
     }
 
     [Fact]
+    public void A_typographic_apostrophe_in_a_path_cannot_end_the_quoted_string()
+    {
+        // PowerShell also closes a single-quoted string on ‘ ’ ‚ ‛: they are doubled like '
+        var command = UpdateService.InstallerCommand(@"C:\u", @"D:\Jo’s HV-LAB", @"C:\l.log");
+        Assert.Contains(@"-Destination 'D:\Jo’’s HV-LAB'", command);
+    }
+
+    [Fact]
     public async Task Windows_powershell_runs_the_installer_of_the_release_with_its_paths_intact()
     {
         var root = TempFolder();

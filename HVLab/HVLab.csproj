@@ -75,7 +75,9 @@
     </PropertyGroup>
   </Target>
 
-  <Target Name="HvlFinalizePublish" AfterTargets="Publish">
+  <!-- HVLab-Relink is published into the folder first, so that the clean-up below also drops the language folders its
+       Windows App SDK brings back -->
+  <Target Name="HvlFinalizePublish" AfterTargets="Publish" DependsOnTargets="HvlPublishRelink">
     <PropertyGroup>
       <_HvlPublishDir>$([MSBuild]::NormalizeDirectory('$(MSBuildProjectDirectory)', '$(PublishDir)'))</_HvlPublishDir>
       <_HvlOutDir>$([MSBuild]::NormalizeDirectory('$(MSBuildProjectDirectory)', '$(OutDir)'))</_HvlOutDir>
@@ -94,6 +96,22 @@
     </ItemGroup>
     <RemoveDir Directories="@(_HvlCultureDirToRemove)" />
     <Message Importance="high" Text="HV-LAB: copied @(_HvlXbf->Count()) .xbf, removed @(_HvlCultureDirToRemove->Count()) unused language folders in $(_HvlPublishDir)" />
+  </Target>
+
+  <!-- HVLab-Relink (import of recovered VMs, links to the bases): the window HVLab-Relink.exe and the command line
+       HVLab-Relink-Cli.exe, published into the same self-contained folder so that they share the runtimes of the app:
+       one publish command, one zip. -->
+  <Target Name="HvlPublishRelink" Condition="'$(SelfContained)' == 'true'">
+    <PropertyGroup>
+      <_HvlRelinkDir>$([MSBuild]::NormalizeDirectory('$(MSBuildProjectDirectory)', '$(PublishDir)'))</_HvlRelinkDir>
+      <_HvlRelinkArgs>--nologo -c $(Configuration) -r $(RuntimeIdentifier) --self-contained -p:Platform=$(Platform) -p:VersionSuffix=$(VersionSuffix) -p:DebugType=none -o &quot;$(_HvlRelinkDir.TrimEnd('\'))&quot;</_HvlRelinkArgs>
+      <_HvlDotnet>$(DOTNET_HOST_PATH)</_HvlDotnet>
+      <_HvlDotnet Condition="'$(_HvlDotnet)' == ''">dotnet</_HvlDotnet>
+    </PropertyGroup>
+    <Exec Command="&quot;$(_HvlDotnet)&quot; publish &quot;$(MSBuildProjectDirectory)\..\HVLab.Relink\HVLab.Relink.csproj&quot; $(_HvlRelinkArgs)" />
+    <Exec Command="&quot;$(_HvlDotnet)&quot; publish &quot;$(MSBuildProjectDirectory)\..\HVLab.Relink.Cli\HVLab.Relink.Cli.csproj&quot; $(_HvlRelinkArgs)" />
+    <Error Condition="!Exists('$(_HvlRelinkDir)HVLab-Relink.exe') or !Exists('$(_HvlRelinkDir)HVLab-Relink-Cli.exe') or !Exists('$(_HvlRelinkDir)RelinkWindow.xbf')"
+           Text="HV-LAB: HVLab-Relink.exe, HVLab-Relink-Cli.exe or RelinkWindow.xbf missing from $(_HvlRelinkDir)" />
   </Target>
 
 </Project>

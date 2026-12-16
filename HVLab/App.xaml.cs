@@ -41,6 +41,7 @@ public partial class App : Application
         };
 
         InitializeComponent();
+        DialogService.DefaultRoot = () => MainAppWindow?.Content?.XamlRoot;
         AppSettings.Load();
         LocalizationService.Instance.SetLanguage(AppSettings.Current.Language);
     }

@@ -211,7 +211,8 @@ internal sealed class PowerShellWorker : IDisposable
     internal const string EndPrefix = "##HVLAB-END ";
 
     // Each script runs in its own child scope (no variable leaks between requests); error records
-    // are written as plain one-line messages (no CLIXML / "At line:char" noise).
+    // are written as plain one-line messages (no CLIXML / "At line:char" noise). A message on several lines (Hyper-V:
+    // "Failed to set new parent…" then the reason) is joined into one, so its reason reaches the error, not the output.
     private const string Bootstrap = """
         $ProgressPreference = 'SilentlyContinue'
         [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
@@ -231,12 +232,12 @@ internal sealed class PowerShellWorker : IDisposable
             $hvlCode = 0
             try {
                 & ([scriptblock]::Create((New-Object string (,$hvlBuf)))) 2>&1 | ForEach-Object {
-                    if ($_ -is [System.Management.Automation.ErrorRecord]) { $hvlOut.WriteLine('##HVLAB-ERR ' + $_.Exception.Message) }
+                    if ($_ -is [System.Management.Automation.ErrorRecord]) { $hvlOut.WriteLine('##HVLAB-ERR ' + ($_.Exception.Message -replace '\s*[\r\n]+\s*', ' ')) }
                     else { $_ | Out-String -Stream -Width 32766 | ForEach-Object { $hvlOut.WriteLine($_) } }
                     $hvlOut.Flush()
                 }
             } catch {
-                $hvlOut.WriteLine('##HVLAB-ERR ' + $_.Exception.Message)
+                $hvlOut.WriteLine('##HVLAB-ERR ' + ($_.Exception.Message -replace '\s*[\r\n]+\s*', ' '))
                 $hvlCode = 1
             }
             $hvlOut.WriteLine('##HVLAB-END ' + $hvlCode); $hvlOut.Flush()

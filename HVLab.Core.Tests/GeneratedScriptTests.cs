@@ -99,6 +99,16 @@ public class GeneratedScriptTests
         await Run("analyze vhdx",      () => vhdx.AnalyzeVhdxAsync(@"E:\Images\it's $(x).vhdx"));
         await Run("copy vhdx file",    () => vhdx.CopyVhdxFileAsync(@"E:\Images\it's $(x).vhd", @"D:\Bases\~building_x.vhdx"));
 
+        var relink = new VmRelinkService(runner);
+        await Run("relink: folder links",   () => relink.FindBrokenLinksInFolderAsync(@"E:\Récup it's ’ $(x)"));
+        await Run("relink: registered",     relink.FindBrokenLinksOfRegisteredVmsAsync);
+        await Run("relink: recovered vms",  () => relink.ReadRecoveredVmsAsync(@"E:\Récup it's ’ $(x)"));
+        await Run("relink: switch exists",  () => relink.SwitchExistsAsync(Switch));
+        await Run("relink: switches",       relink.GetSwitchNamesAsync);
+        await Run("relink: set parent",     () => relink.RelinkAsync(@"E:\R\it's.vhdx", @"D:\Bases\BASE_x'y ’ $(z).vhdx"));
+        await Run("relink: import",         () => relink.ImportAsync(@"E:\R\it's\Virtual Machines\1.vmcx", @"E:\R\it's", Switch));
+        await Run("relink: import (no sw)", () => relink.ImportAsync(@"E:\R\it's\Virtual Machines\1.vmcx", @"E:\R\it's", null));
+
         // Scripts run inside a guest (PowerShell Direct carries them as base64): parsed as they are
         return labels.Zip(runner.Scripts)
                      .Append(("dc feature", LabBlueprintService.FeatureScript))

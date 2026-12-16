@@ -2,7 +2,7 @@
 
 A blueprint describes a whole lab: its switch, its NAT network, its domain and its VMs. You compose it on the **Labs** page with a form, without writing any JSON: HV-LAB generates the file, then deploys the lab in one go.
 
-Open the **Labs** page from the left menu, or with the **Labs** button of the **Virtual Machines** page. Blueprints live in `<VMs folder>\Blueprints`; **Open the folder** shows it in Explorer.
+Open the **Labs** page from the left menu, or with the **Labs** button of the **Virtual Machines** page. Blueprints live in `<VMs folder>\Blueprints`; **Open the folder** shows it in Explorer, and **Import** adds a blueprint kept elsewhere (see [Import a blueprint](#import-a-blueprint)).
 
 ## Compose a lab
 
@@ -35,12 +35,20 @@ A draft can be saved without a password; only deploying needs it.
 **Check the plan** compares the lab with the host:
 
 - **will be created**: the item does not exist yet;
-- **already exists**: it is left unchanged;
-- **impossible**: for example when no base image matches.
+- **already exists**: it is left unchanged; for a VM, it is already in the Hyper-V group of the lab;
+- **name taken**: a VM with this name exists on the host, but outside the lab (no group, or the group of another lab);
+- **impossible**: for example when no base image matches, or when the disk of a deleted VM was left in the VMs folder (`<VMs folder>\<name>\Virtual Hard Disks\<name>.vhdx`).
 
 **Deploy** saves the lab, shows the plan, then asks for confirmation. HV-LAB creates only what is missing: the switch and its NAT, the [domain controller](#the-domain-controller) if there is one, then the other VMs in row order. It then puts the VMs in a Hyper-V group named after the lab.
 
-When an item is **impossible**, nothing is deployed. Deploying the same lab again only creates what is missing, for example a VM you deleted.
+When an item is **impossible**, nothing is deployed: the error banner names each VM involved and the reason. Deploying the same lab again only creates what is missing, for example a VM you deleted. If a deployment stops halfway, the VMs already created are put in the lab group: the next deployment recognizes them.
+
+### A VM with the same name already exists
+
+When an item is **name taken**, **Deploy** says so before creating anything. HV-LAB does not create a VM that exists again: it would take it as it is, with its system, password and network. If it is another machine, the controller promotion or the domain join then fails.
+
+- **Cancel** (the default): nothing is created, and the error banner lists the VMs involved. Rename the VM in the lab, or rename or delete the existing VM, then deploy again.
+- **Use these VMs**: when it really is the same machine, for example a lab deployed before HV-LAB put its VMs in a group. The VMs taken join the lab group.
 
 !!! note "The VMs are not started"
     Only the domain controller is left running after the deployment. Select the VMs of the lab (the **Group** filter shows them), then use **Start in sequence**: they start one by one, in name order. See [Several VMs at once](virtual-machines.md#several-vms-at-once).
@@ -53,6 +61,22 @@ When an item is **impossible**, nothing is deployed. Deploying the same lab agai
 - in the **⋯** menu of a row, or its right-click menu: it exports that VM, or the selected VMs when the row is part of a multi-selection.
 
 HV-LAB writes `<VMs folder>\Blueprints\<name>.json`, named after the group of the VMs, or else after the common start of their names; an existing file is never overwritten (`<name>-2.json`…). The **Labs** page then opens on that lab: its switch, its NAT and, for each VM, its base image, memory, processors, static IP and tags. Fill in the password before you deploy it.
+
+## Import a blueprint
+
+**Import**, at the top of the **Labs** page or on the empty page, adds to the list a blueprint kept elsewhere: a file received from a colleague, exported from another host or stored on a share.
+
+1. Click **Import** and pick the `.json` file.
+2. HV-LAB reads it and checks it like a saved blueprint. A file that is not JSON, or that describes an incomplete lab (no VM, invalid IP…), is refused: the error banner gives the reason, and nothing is copied.
+3. The file is copied as it is, comments included, to `<VMs folder>\Blueprints\<lab name>.json`. The original stays where it was. The lab opens in the editor.
+
+When a blueprint of the list already describes a lab with the same name, HV-LAB asks what to do:
+
+- **Keep both** (the default): the import gets another file name (`<name>-2.json`…);
+- **Replace**: the import overwrites the existing blueprint;
+- **Cancel**: nothing changes.
+
+An imported file may have an empty password, like an export: fill it in before deploying. Then click **Check the plan**: the base images and VMs of this host are not necessarily those of the file's author.
 
 ## File format
 

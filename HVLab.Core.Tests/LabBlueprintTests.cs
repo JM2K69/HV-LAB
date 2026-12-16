@@ -76,12 +76,50 @@ public class LabBlueprintTests
     {
         var (labs, hv, _) = Service(BaseFolder());
         hv.Switches = [new VirtualSwitch { Name = "LAB-NAT", SwitchType = "Internal" }];
-        hv.Vms = [new VirtualMachine { Id = Guid.NewGuid().ToString(), Name = "DC01", State = "Off" }];
+        hv.Vms = [new VirtualMachine { Id = Guid.NewGuid().ToString(), Name = "DC01", State = "Off", GroupName = "LAB-AD" }];
         var plan = await labs.PlanAsync(LabBlueprint.Parse(Json));
         Assert.Equal(LabBlueprintService.Exists, plan.Single(s => s.Kind == "switch").Action);
         Assert.DoesNotContain(plan, s => s.Kind == "nat");                      // the switch exists: its NAT is kept as is
         Assert.Equal(LabBlueprintService.Exists, plan.Single(s => s.Name == "DC01").Action);
         Assert.Equal(LabBlueprintService.Create, plan.Single(s => s.Name == "SRV01").Action);
+    }
+
+    [Fact]
+    public async Task A_namesake_vm_outside_the_lab_is_flagged()
+    {
+        var (labs, hv, _) = Service(BaseFolder());
+        hv.Vms = [new VirtualMachine { Id = "ID-DC01", Name = "dc01", State = "Off" },
+                  new VirtualMachine { Id = "ID-SRV01", Name = "SRV01", State = "Off", GroupName = "OTHER" }];
+        var plan = await labs.PlanAsync(LabBlueprint.Parse(Json));
+        var dc = plan.Single(s => s.Name == "DC01");
+        Assert.Equal((LabBlueprintService.Conflict, LocalizationService.T("LAB_VmTaken")), (dc.Action, dc.Detail));
+        var srv = plan.Single(s => s.Name == "SRV01");
+        Assert.Equal((LabBlueprintService.Conflict, LocalizationService.T("LAB_VmTakenGroup", "OTHER")), (srv.Action, srv.Detail));
+        Assert.Equal(LabBlueprintService.Create, plan.Single(s => s.Name == "WEB01").Action);
+    }
+
+    [Fact]
+    public async Task The_disk_left_by_a_deleted_vm_blocks_it()
+    {
+        var bases = BaseFolder();
+        var labs = new LabBlueprintService(new FakeHyperVService(), new FakeNatService(), new VhdxService(new FakePowerShellRunner(_ => "[]")))
+        {
+            BaseFolder = () => bases, VmsFolder = () => bases,
+        };
+        var disk = Path.Combine(bases, "WEB01", "Virtual Hard Disks", "WEB01.vhdx");
+        Directory.CreateDirectory(Path.GetDirectoryName(disk)!);
+        File.WriteAllBytes(disk, [1]);
+        var web = (await labs.PlanAsync(LabBlueprint.Parse(Json))).Single(s => s.Name == "WEB01");
+        Assert.Equal((LabBlueprintService.Missing, LocalizationService.T("LAB_DiskTaken", disk)), (web.Action, web.Detail));
+    }
+
+    [Fact]
+    public async Task A_failed_deployment_groups_the_vms_it_created()
+    {
+        var (labs, hv, _) = Service(BaseFolder());
+        hv.CreateFailsFor = "WEB01";
+        await Assert.ThrowsAsync<InvalidOperationException>(() => labs.DeployAsync(LabBlueprint.Parse(Json)));
+        Assert.Contains("group LAB-AD DC01,SRV01", hv.Calls);                    // a retry finds them in the lab
     }
 
     [Fact]
