@@ -13,9 +13,18 @@ public sealed record LinkRepair(BrokenLink Link, string? NewParent, IReadOnlyLis
     public bool Ambiguous => NewParent is null && Candidates.Count > 1;
 }
 
-public enum VmIssueKind { Network, Disk, Dvd, Other }
+/// <summary>
+/// What a Compare-VM incompatibility is about. Network, Dvd, Disk, Group and Memory are fixed at import; Other blocks it.
+/// Group: the VM was in a VM group (an HV-LAB lab) that this host does not have. Memory: a checkpoint holds the memory of
+/// a VM that ran on another processor.
+/// </summary>
+public enum VmIssueKind { Network, Disk, Dvd, Other, Group, Memory }
 
-/// <summary>One incompatibility Compare-VM reports for a VM to import (its message is in the language of Windows).</summary>
+/// <summary>
+/// One incompatibility Compare-VM reports for a VM to import. <paramref name="Message"/> is the message of Windows (in
+/// its language), except for Group (the group name) and Memory (the checkpoint name); <paramref name="Path"/> is the
+/// disk or ISO path, the group ID, or the checkpoint ID.
+/// </summary>
 public sealed record VmIssue(VmIssueKind Kind, string Message, string? Path = null);
 
 /// <summary>A VM configuration (.vmcx) found in a recovered folder, read by Compare-VM without importing it.</summary>

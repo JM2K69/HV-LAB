@@ -62,6 +62,33 @@ public class RelinkViewModelTests
     }
 
     [Fact]
+    public async Task A_lab_group_and_a_checkpoint_memory_are_shown_and_the_memory_loss_is_confirmed()
+    {
+        var (fake, dir) = Scenario();
+        try
+        {
+            fake.Vms[0] = fake.Vms[0] with
+            {
+                Issues = [new VmIssue(VmIssueKind.Group, "SMADX-EXAMEN", "8ef0b9a3-d46b-4e0a-a7b7-6642b9135b46"),
+                          new VmIssue(VmIssueKind.Memory, "SRV - (12/16/2026 - 1:31:06 PM)", "1e6b8d98-e76a-4cc7-bdf7-c82cb72977a6")],
+            };
+            var dialogs = new FakeDialogService();
+            var vm = new RelinkViewModel(fake, dialogs, dir.Bases) { RecoveredFolder = dir.Recovered };
+            await vm.AnalyzeAsync();
+
+            var srv = Assert.Single(vm.Items);
+            Assert.Equal(RelinkItemStatus.Ready, srv.Status);
+            Assert.Contains(LocalizationService.T("RLKUI_Group", "SMADX-EXAMEN"), srv.Details);
+            Assert.Contains(LocalizationService.T("RLKUI_Memory", "SRV - (12/16/2026 - 1:31:06 PM)"), srv.Details);
+
+            await vm.ApplyAsync();
+            Assert.Contains(LocalizationService.T("RLKUI_ConfirmMemory", "SRV - (12/16/2026 - 1:31:06 PM)"), dialogs.LastContent);
+            Assert.Equal([(dir.Config, (string?)null)], fake.Imported);
+        }
+        finally { dir.Dispose(); }
+    }
+
+    [Fact]
     public async Task The_cards_are_disconnected_by_default()
     {
         var (fake, dir) = Scenario();

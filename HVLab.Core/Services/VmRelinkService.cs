@@ -181,10 +181,39 @@ public sealed class VmRelinkService(IPowerShellRunner ps) : IVmRelinkService
         return ParseLinks(await ps.RunAsync(script, timeout: LongScript));
     }
 
+    /// <summary>
+    /// PowerShell function shared by the analysis and the import: what an incompatibility of a compatibility report is
+    /// about (see <see cref="VmIssueKind"/>). Found by probing Hyper-V:
+    /// - 40046: the VM group of the VM is missing, and the import fails until it exists. Its name and ID are only in the
+    ///   message; New-VMGroup -Id recreates it, and the VM goes back in it.
+    /// - a checkpoint whose memory was saved on another processor is named in the message; Remove-VMSavedState -VMSnapshot
+    ///   on the planned VM drops that memory at import (the checkpoint and its disks stay, it restores as a stopped VM).
+    /// </summary>
+    private const string ClassifyFunction = """
+        function Get-RelinkIssue($i, $report) {
+            $m = "$($i.Message)"
+            $path = if ($i.Source -and $i.Source.PSObject.Properties['Path']) { "$($i.Source.Path)" } else { '' }
+            if ($i.Source -is [Microsoft.HyperV.PowerShell.VMNetworkAdapter]) { return [PSCustomObject]@{ Kind = 'Network'; Message = $m; Path = '' } }
+            if ($i.Source -is [Microsoft.HyperV.PowerShell.HardDiskDrive]) { return [PSCustomObject]@{ Kind = 'Disk'; Message = $m; Path = $path } }
+            if ($i.Source -is [Microsoft.HyperV.PowerShell.DvdDrive]) { return [PSCustomObject]@{ Kind = 'Dvd'; Message = $m; Path = $path } }
+            if ($i.MessageId -eq 40046) {
+                $guid = [regex]::Match($m, '[0-9A-Fa-f]{8}(-[0-9A-Fa-f]{4}){3}-[0-9A-Fa-f]{12}').Value
+                $name = [regex]::Match($m, "['""‘’“”«]\s*([^'""‘’“”»]+?)\s*['""‘’“”»]").Groups[1].Value
+                if ($guid) { return [PSCustomObject]@{ Kind = 'Group'; Message = $(if ($name) { $name } else { $guid }); Path = $guid } }
+            }
+            $snap = @(Get-VMSnapshot -VM $report.VM -ErrorAction SilentlyContinue |
+                      Where-Object { "$($_.State)" -eq 'Saved' -and $_.Name.Length -ge 4 -and $m.Contains($_.Name) } |
+                      Sort-Object { $_.Name.Length } -Descending) | Select-Object -First 1
+            if ($snap) { return [PSCustomObject]@{ Kind = 'Memory'; Message = $snap.Name; Path = "$($snap.Id)" } }
+            [PSCustomObject]@{ Kind = 'Other'; Message = $m; Path = $path }
+        }
+        """;
+
     public async Task<List<RecoveredVm>> ReadRecoveredVmsAsync(string folder)
     {
         var script = $$"""
             Import-Module Hyper-V -ErrorAction Stop
+            {{ClassifyFunction}}
             $registered = @{}
             foreach ($v in @(Get-VM)) { $registered["$($v.Id)".ToLowerInvariant()] = $true }
             $configs = @(Get-ChildItem -LiteralPath '{{Esc(folder)}}' -Recurse -File -Filter *.vmcx -ErrorAction SilentlyContinue |
@@ -198,14 +227,7 @@ public sealed class VmRelinkService(IPowerShellRunner ps) : IVmRelinkService
                     try {
                         $report = Compare-VM -Path $cfg.FullName -Register -ErrorAction Stop
                         $name = $report.VM.Name
-                        foreach ($i in @($report.Incompatibilities)) {
-                            $kind = if ($i.Source -is [Microsoft.HyperV.PowerShell.VMNetworkAdapter]) { 'Network' }
-                                    elseif ($i.Source -is [Microsoft.HyperV.PowerShell.HardDiskDrive]) { 'Disk' }
-                                    elseif ($i.Source -is [Microsoft.HyperV.PowerShell.DvdDrive]) { 'Dvd' }
-                                    else { 'Other' }
-                            $path = if ($i.Source -and $i.Source.PSObject.Properties['Path']) { "$($i.Source.Path)" } else { '' }
-                            $issues.Add([PSCustomObject]@{ Kind = $kind; Message = "$($i.Message)"; Path = $path })
-                        }
+                        foreach ($i in @($report.Incompatibilities)) { $issues.Add((Get-RelinkIssue $i $report)) }
                     } catch {
                         $issues.Add([PSCustomObject]@{ Kind = 'Other'; Message = $_.Exception.Message; Path = '' })
                     }
@@ -259,24 +281,65 @@ public sealed class VmRelinkService(IPowerShellRunner ps) : IVmRelinkService
             : $"Connect-VMNetworkAdapter -VMNetworkAdapter $i.Source -SwitchName '{Esc(switchName)}' -ErrorAction Stop";
         var script = $$"""
             Import-Module Hyper-V -ErrorAction Stop
-            $report = Compare-VM -Path '{{Esc(configPath)}}' -Register -ErrorAction Stop
-            foreach ($i in @($report.Incompatibilities)) {
-                if ($i.Source -is [Microsoft.HyperV.PowerShell.VMNetworkAdapter]) {
-                    {{network}}
-                } elseif ($i.Source -is [Microsoft.HyperV.PowerShell.DvdDrive]) {
-                    Set-VMDvdDrive -VMDvdDrive $i.Source -Path $null -ErrorAction Stop
-                } elseif ($i.Source -is [Microsoft.HyperV.PowerShell.HardDiskDrive] -and $i.Source.Path) {
-                    $name  = Split-Path -Leaf $i.Source.Path
-                    $found = @(Get-ChildItem -LiteralPath '{{Esc(folder)}}' -Recurse -File -ErrorAction SilentlyContinue |
-                               Where-Object { $_.Name -ieq $name })
-                    if ($found.Count -ne 1) { throw "##RLK_ErrDiskNotFound|$($i.Source.Path)" }
-                    Set-VMHardDiskDrive -VMHardDiskDrive $i.Source -Path $found[0].FullName -ErrorAction Stop
+            {{ClassifyFunction}}
+            $report  = Compare-VM -Path '{{Esc(configPath)}}' -Register -ErrorAction Stop
+            $created = @()   # groups recreated here: removed again if the import fails
+            $merge   = @()   # recreated groups to fold into a group of the same name this host already has
+            $dropped = @{}
+            try {
+                foreach ($i in @($report.Incompatibilities)) {
+                    $issue = Get-RelinkIssue $i $report
+                    switch ($issue.Kind) {
+                        'Network' { {{network}} }
+                        'Dvd'     { Set-VMDvdDrive -VMDvdDrive $i.Source -Path $null -ErrorAction Stop }
+                        'Disk' {
+                            if ($i.Source.Path) {
+                                $name  = Split-Path -Leaf $i.Source.Path
+                                $found = @(Get-ChildItem -LiteralPath '{{Esc(folder)}}' -Recurse -File -ErrorAction SilentlyContinue |
+                                           Where-Object { $_.Name -ieq $name })
+                                if ($found.Count -ne 1) { throw "##RLK_ErrDiskNotFound|$($i.Source.Path)" }
+                                Set-VMHardDiskDrive -VMHardDiskDrive $i.Source -Path $found[0].FullName -ErrorAction Stop
+                            }
+                        }
+                        'Group' {
+                            $id = [guid]$issue.Path
+                            if (-not @(Get-VMGroup -ErrorAction SilentlyContinue | Where-Object { $_.InstanceId -eq $id }).Count) {
+                                $same = @(Get-VMGroup -ErrorAction SilentlyContinue | Where-Object { $_.Name -eq $issue.Message -and "$($_.GroupType)" -eq 'VMCollectionType' })
+                                $created += New-VMGroup -Name $issue.Message -GroupType VMCollectionType -Id $id -ErrorAction Stop
+                                if ($same.Count -eq 1) { $merge += [PSCustomObject]@{ From = $id; To = $same[0].InstanceId } }
+                            }
+                        }
+                        'Memory' {
+                            if (-not $dropped.ContainsKey($issue.Path)) {
+                                $snap = @(Get-VMSnapshot -VM $report.VM | Where-Object { "$($_.Id)" -eq $issue.Path })
+                                if ($snap.Count -eq 1) { Remove-VMSavedState -VMSnapshot $snap[0] -ErrorAction Stop }
+                                $dropped[$issue.Path] = $true
+                            }
+                        }
+                    }
+                }
+                $report = Compare-VM -CompatibilityReport $report -ErrorAction Stop
+                $left = @($report.Incompatibilities | ForEach-Object { "$($_.Message)" } | Select-Object -Unique)
+                if ($left.Count) { throw ($left -join ' | ') }
+                $vm = Import-VM -CompatibilityReport $report -ErrorAction Stop
+            } catch {
+                foreach ($g in $created) {
+                    $left = @(Get-VMGroup -ErrorAction SilentlyContinue | Where-Object { $_.InstanceId -eq $g.InstanceId })
+                    if ($left.Count -and -not @($left[0].VMMembers).Count) { Remove-VMGroup -VMGroup $left[0] -Force -ErrorAction SilentlyContinue }
+                }
+                throw
+            }
+            # A lab of the same name already on this host: the VM joins it, the recreated group goes once empty
+            foreach ($m in $merge) {
+                $from = @(Get-VMGroup | Where-Object { $_.InstanceId -eq $m.From })
+                $to   = @(Get-VMGroup | Where-Object { $_.InstanceId -eq $m.To })
+                if ($from.Count -and $to.Count) {
+                    Remove-VMGroupMember -VMGroup $from[0] -VM $vm -ErrorAction Stop
+                    Add-VMGroupMember -VMGroup $to[0] -VM $vm -ErrorAction Stop
+                    $from = @(Get-VMGroup | Where-Object { $_.InstanceId -eq $m.From })
+                    if (-not @($from[0].VMMembers).Count) { Remove-VMGroup -VMGroup $from[0] -Force }
                 }
             }
-            $report = Compare-VM -CompatibilityReport $report -ErrorAction Stop
-            $left = @($report.Incompatibilities | ForEach-Object { "$($_.Message)" })
-            if ($left.Count) { throw ($left -join ' | ') }
-            $vm = Import-VM -CompatibilityReport $report -ErrorAction Stop
             Write-Output "##NAME|$($vm.Name)"
             """;
         var output = await ps.RunAsync(script, timeout: LongScript);

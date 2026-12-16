@@ -142,6 +142,9 @@ public sealed class RelinkPlanTests : IDisposable
         Assert.True(VmRelinkService.CanImport(Vm(), [found, elsewhere], folder));
         Assert.True(VmRelinkService.CanImport(Vm(false, new VmIssue(VmIssueKind.Network, "switch"), new VmIssue(VmIssueKind.Dvd, "iso", @"C:\iso\a.iso")), [found], folder));
         Assert.True(VmRelinkService.CanImport(Vm(false, new VmIssue(VmIssueKind.Disk, "moved", @"C:\old\VMs\SRV\Virtual Hard Disks\SRV.vhdx")), [], folder));
+        // A missing lab group is recreated, the memory of a checkpoint from another processor is dropped
+        Assert.True(VmRelinkService.CanImport(Vm(false, new VmIssue(VmIssueKind.Group, "LAB", "8ef0b9a3-d46b-4e0a-a7b7-6642b9135b46"),
+                                                 new VmIssue(VmIssueKind.Memory, "SRV - (12/16/2026)", "1e6b8d98-e76a-4cc7-bdf7-c82cb72977a6")), [], folder));
 
         Assert.False(VmRelinkService.CanImport(Vm(registered: true), [], folder));
         Assert.False(VmRelinkService.CanImport(Vm(), [missing], folder));
@@ -182,6 +185,26 @@ public class RelinkCommandTests
             Assert.Equal([(dir.Config, "LAN")], fake.Imported.Select(i => (i.Config, i.Switch)));
             Assert.Contains(LocalizationService.T("RLK_Registered"), text);
             Assert.Contains(LocalizationService.T("RLK_SummaryImport", 1, 1, 0), text);
+        }
+        finally { dir.Dispose(); }
+    }
+
+    [Fact]
+    public async Task A_missing_lab_group_and_a_checkpoint_from_another_processor_are_announced_and_do_not_block()
+    {
+        var (fake, dir) = Scenario();
+        try
+        {
+            fake.Vms[0] = fake.Vms[0] with
+            {
+                Issues = [new VmIssue(VmIssueKind.Group, "SMADX-EXAMEN", "8ef0b9a3-d46b-4e0a-a7b7-6642b9135b46"),
+                          new VmIssue(VmIssueKind.Memory, "SRV - (12/16/2026 - 1:31:06 PM)", "1e6b8d98-e76a-4cc7-bdf7-c82cb72977a6")],
+            };
+            var (code, text) = await Run(fake, ["import", dir.Recovered, "--bases", dir.Bases]);
+            Assert.Equal(RelinkCommand.ExitOk, code);
+            Assert.Contains(LocalizationService.T("RLK_Group", "SMADX-EXAMEN"), text);
+            Assert.Contains(LocalizationService.T("RLK_Memory", "SRV - (12/16/2026 - 1:31:06 PM)"), text);
+            Assert.Contains(LocalizationService.T("RLK_Ready"), text);
         }
         finally { dir.Dispose(); }
     }

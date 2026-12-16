@@ -43,6 +43,8 @@ Si vous avez déplacé le dossier des bases, les VM déjà enregistrées perdent
 - une carte réseau dont le commutateur manque est reliée au commutateur choisi, ou déconnectée ;
 - une image ISO absente est retirée du lecteur DVD ;
 - un disque rangé ailleurs dans le dossier récupéré est retrouvé par son nom ;
+- un groupe Hyper-V absent de cet hôte, comme le lab HV-LAB de la VM, est recréé avec son identifiant d'origine, et la VM y retourne. Les VM suivantes du même lab le rejoignent. Si un lab du même nom existe déjà sur l'hôte, la VM le rejoint ;
+- un point de contrôle pris VM démarrée garde la mémoire de la VM. Si cette mémoire a été enregistrée sur un autre processeur, Hyper-V ne peut pas la reprendre et refuserait l'import : elle est supprimée, ce que la confirmation rappelle. Le point de contrôle et ses disques sont gardés : il se restaure VM arrêtée, comme après une coupure de courant ;
 - une VM déjà enregistrée dans Hyper-V, avec le même identifiant, est ignorée ;
 - une VM dont un lien ne peut pas être refait n'est pas importée : elle ne démarrerait pas.
 

@@ -261,6 +261,12 @@ public sealed class RelinkCommand(IVmRelinkService service, TextWriter output)
                 var moved = VmRelinkService.MovedDisk(issue, folder);
                 output.WriteLine(moved is null ? T("RLK_DiskMissing", issue.Path ?? issue.Message) : T("RLK_DiskMoved", issue.Path, moved));
                 break;
+            case VmIssueKind.Group:
+                output.WriteLine(T("RLK_Group", issue.Message));
+                break;
+            case VmIssueKind.Memory:
+                output.WriteLine(T("RLK_Memory", issue.Message));
+                break;
             default:
                 output.WriteLine(T("RLK_Problem", issue.Message));
                 break;

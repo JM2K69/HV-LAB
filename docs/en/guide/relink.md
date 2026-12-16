@@ -43,6 +43,8 @@ When you move the base images folder, the registered VMs lose their base the sam
 - a network adapter whose switch is missing is connected to the chosen switch, or disconnected;
 - a missing ISO image is ejected from the DVD drive;
 - a disk stored elsewhere in the recovered folder is found by its name;
+- a Hyper-V group missing on this host, such as the HV-LAB lab of the VM, is recreated with its original identifier, and the VM goes back in it. The next VMs of the same lab join it. When a lab of the same name already exists on the host, the VM joins it;
+- a checkpoint taken while the VM ran keeps the memory of the VM. When that memory was saved on another processor, Hyper-V cannot resume it and would refuse the import: it is deleted, as the confirmation reminds you. The checkpoint and its disks are kept: it restores as a stopped VM, as after a power cut;
 - a VM already registered in Hyper-V, with the same identifier, is skipped;
 - a VM with a link that cannot be restored is not imported: it would not start.
 

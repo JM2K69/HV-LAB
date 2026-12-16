@@ -284,6 +284,8 @@ public partial class RelinkViewModel : ObservableObject
         VmIssueKind.Dvd     => T("RLKUI_Dvd", issue.Path ?? issue.Message),
         VmIssueKind.Disk    => VmRelinkService.MovedDisk(issue, folder) is { } moved
                                    ? T("RLKUI_DiskMoved", moved) : T("RLKUI_DiskMissing", issue.Path ?? issue.Message),
+        VmIssueKind.Group   => T("RLKUI_Group", issue.Message),
+        VmIssueKind.Memory  => T("RLKUI_Memory", issue.Message),
         _                   => T("RLKUI_Problem", issue.Message),
     };
 
@@ -299,6 +301,9 @@ public partial class RelinkViewModel : ObservableObject
         if (selected.Count == 0) return;
         var links = selected.Sum(i => i.Repairs.Count);
         var text = IsImportMode ? T("RLKUI_ConfirmImport", selected.Count(i => i.Vm is not null), links) : T("RLKUI_ConfirmRepair", links);
+        // Dropping the memory of a checkpoint cannot be undone: said again before anything is changed
+        var memory = selected.SelectMany(i => i.Vm?.Issues ?? []).Where(i => i.Kind == VmIssueKind.Memory).Select(i => i.Message).Distinct().ToList();
+        if (memory.Count > 0) text += Environment.NewLine + Environment.NewLine + T("RLKUI_ConfirmMemory", string.Join(" ; ", memory));
         if (_dialogs is not null && !await _dialogs.ConfirmAsync(T("RLKUI_ConfirmTitle"), text, T("RLKUI_Apply"))) return;
 
         ErrorMessage = "";
