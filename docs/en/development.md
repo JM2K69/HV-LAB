@@ -79,11 +79,11 @@ The version has a single source: `VersionPrefix` in `Directory.Build.props`.
 2. Push a matching tag:
 
     ```powershell
-    git tag -a v2.5.0 -m "HV-LAB Manager 2.5.0"
-    git push origin v2.5.0
+    git tag -a v2.5.1 -m "HV-LAB Manager 2.5.1"
+    git push origin v2.5.1
     ```
 
-    A tag like `v2.5.0-beta.1` publishes a pre-release.
+    A tag like `v2.5.1-beta.1` publishes a pre-release.
 
 The **Release** workflow then:
 
