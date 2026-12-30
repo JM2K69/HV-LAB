@@ -78,9 +78,11 @@ public static class CloudInitGenerator
 
     /// <summary>
     /// The commands of a text box: one per line, trimmed; blank lines and # comment lines are dropped.
+    /// Any line ending: a WinUI TextBox separates its lines with a lone \r, so splitting on \n alone would read the
+    /// whole text as one line (and drop all of it when it starts with a comment).
     /// </summary>
     public static IReadOnlyList<string> ParseCommands(string? text)
-        => (text ?? "").Split('\n').Select(l => l.Trim().TrimEnd('\r').Trim())
+        => (text ?? "").ReplaceLineEndings("\n").Split('\n').Select(l => l.Trim())
                        .Where(l => l.Length > 0 && !l.StartsWith('#'))
                        .ToList();
 

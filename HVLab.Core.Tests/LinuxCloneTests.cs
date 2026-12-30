@@ -43,6 +43,15 @@ public class CloudInitTests
         Assert.EndsWith("runcmd:\n  - \"dnf -y install nginx\"\n  - \"sh -c 'echo \\\"a: b\\\" > /tmp/x' # trailing\"\n", user);
     }
 
+    /// <summary>A WinUI TextBox gives its lines back separated by a lone \r, whatever was typed or pasted.</summary>
+    [Theory]
+    [InlineData("\r")]
+    [InlineData("\n")]
+    [InlineData("\r\n")]
+    public void First_boot_commands_are_split_whatever_the_line_ending(string eol)
+        => Assert.Equal(["dnf -y install nginx", "systemctl enable --now nginx"],
+                        CloudInitGenerator.ParseCommands(string.Join(eol, "# web server", "dnf -y install nginx", "", "systemctl enable --now nginx", "")));
+
     [Theory]
     [InlineData("systemctl enable --now nginx", true)]
     [InlineData("printf 'a\tb'", true)]
@@ -77,6 +86,8 @@ public class CloudInitTests
         // The Labs editor: one command per line, Linux only
         var row = LabVmRow.From(new LabVm { Name = "WEB01", Base = "LinuxAlma*", Commands = ["a", "b"] });
         Assert.Equal($"a{Environment.NewLine}b", row.Commands);
+        Assert.Equal(["a", "b"], row.ToVm().Commands);
+        row.Commands = "# web\ra\rb";            // edited in the page: the text box separates lines with \r
         Assert.Equal(["a", "b"], row.ToVm().Commands);
         row.Base = "WindowsServer2025*";
         Assert.Null(row.ToVm().Commands);
@@ -316,6 +327,24 @@ public class LinuxBaseTests
         Assert.Contains("labadmin", hv.CreatedNotes["ALMA-02"]);
         Assert.Contains("Lab#2026", hv.CreatedNotes["ALMA-02"]);
         Assert.Contains("192.168.100.11", hv.CreatedNotes["ALMA-02"]);
+    }
+
+    [Fact]
+    public async Task Commands_typed_in_the_form_reach_the_seed_of_the_clone_and_its_preview()
+    {
+        var path = Path.Combine(TempDir(), "BASE_LinuxAlmaLinux_9.6.0.0_40.vhdx");
+        File.WriteAllBytes(path, []);
+        var hv = new FakeHyperVService();
+        var vm = new CreateVmViewModel(hv, new VhdxService(new FakePowerShellRunner(_ => "[]")))
+        {
+            SelectedBaseVhdx = path, SelectedSwitch = "NAT", AdminPassword = "Lab#2026", VmName = "WEB01",
+            LinuxCommands = "# WordPress\rdnf -y install nginx\rsystemctl enable --now nginx",   // as the text box gives it
+        };
+        const string expected = "runcmd:\n  - \"dnf -y install nginx\"\n  - \"systemctl enable --now nginx\"\n";
+        vm.UpdateAnswerPreview();
+        Assert.Contains(expected, vm.AnswerFilePreview);
+        await vm.CreateVmAsync();
+        Assert.EndsWith(expected, hv.CreatedFirmware["WEB01"].Seed!.UserData);
     }
 
     [Fact]
