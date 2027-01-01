@@ -19,7 +19,13 @@ public class HyperVLiveRelinkTests
     private static readonly string Transcript = Path.Combine(Folder, "relink.log");
 
     [LiveChangeFact]
-    public async Task A_recovered_vm_whose_base_moved_is_imported_then_repaired_and_starts()
+    public Task A_recovered_vm_whose_base_moved_is_imported_then_repaired_and_starts() => RecoverAsync(labExists: false);
+
+    /// <summary>This host already has a lab of that name: the VM joins it, and the group of the other PC does not stay beside.</summary>
+    [LiveChangeFact]
+    public Task A_recovered_vm_joins_the_lab_of_the_same_name() => RecoverAsync(labExists: true);
+
+    private static async Task RecoverAsync(bool labExists)
     {
         var tag  = Guid.NewGuid().ToString("N")[..6];
         var root = Path.Combine(Folder, $"relink-{tag}");
@@ -68,6 +74,16 @@ public class HyperVLiveRelinkTests
             Assert.Contains(LocalizationService.T("RLK_Group", lab), text);
             Assert.DoesNotContain(LocalizationService.T("RLK_Memory", "cp1"), text);   // same processor: the memory stays
             Assert.Equal("0", await Count($"@(Get-VM | Where-Object Name -eq '{E(name)}').Count"));
+
+            if (labExists)
+            {
+                var here = await Count($"(New-VMGroup -Name '{E(lab)}' -GroupType VMCollectionType -ErrorAction Stop).InstanceId.Guid");
+                (code, text) = await Run(service, ["import", r, "--bases", b, "--apply"], b);
+                Assert.True(code == RelinkCommand.ExitOk, text);
+                Assert.Equal(here, await Count($"(Get-VM -Name '{E(name)}').Groups.InstanceId.Guid"));
+                Assert.Equal("1", await Count($"@(Get-VMGroup | Where-Object Name -eq '{E(lab)}').Count"));
+                return;
+            }
 
             // --apply: link restored, VM registered in place, back in its recreated lab group, with its checkpoint and
             // its memory, its card disconnected; it starts

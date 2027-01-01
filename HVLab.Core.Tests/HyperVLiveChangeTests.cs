@@ -136,6 +136,129 @@ public class HyperVLiveChangeTests
     }
 
     [LiveChangeFact]
+    public async Task A_group_goes_with_its_last_vm()
+    {
+        var sw = Unique("HVLT-SW"); var group = Unique("HVLT-GRP"); string a = Unique("HVLT-GA"), b = Unique("HVLT-GB");
+        async Task<string> Members() => string.Join(",", (await Hv.GetVirtualMachinesAsync()).Where(v => v.GroupName == group).Select(v => v.Name).Order());
+        async Task<string> Groups() => (await Ps.RunAsync($"@(Get-VMGroup | Where-Object Name -eq '{group}').Count")).Trim();
+        try
+        {
+            await Hv.CreatePrivateSwitchAsync(sw);
+            foreach (var name in new[] { a, b }) await Hv.CreateBlankVmAsync(name, sw, 512, 1, 2, Folder, 1, secureBoot: false);
+
+            // One VM leaves and comes back, then both leave: the same PowerShell session still sees the old members
+            await Hv.AddToGroupAsync(group, [a, b]);
+            await Hv.RemoveFromGroupsAsync([a]);
+            Assert.Equal((b, "1"), (await Members(), await Groups()));
+            await Hv.AddToGroupAsync(group, [a, b]);
+            Assert.Equal(($"{a},{b}", "1"), (await Members(), await Groups()));
+            await Hv.RemoveFromGroupsAsync([a, b]);
+            Assert.Equal(("", "0"), (await Members(), await Groups()));
+
+            // Deleted VMs: the group stays for the one that is left, and goes with it
+            await Hv.AddToGroupAsync(group, [a, b]);
+            await Hv.RemoveVMAsync(a, (await Hv.GetDeletePlanAsync(a)).Files);
+            Assert.Equal((b, "1"), (await Members(), await Groups()));
+            await Hv.RemoveVMAsync(b, (await Hv.GetDeletePlanAsync(b)).Files);
+            Assert.Equal("0", await Groups());
+        }
+        finally
+        {
+            await CleanupAsync(vm: a); await CleanupAsync(vm: b, sw: sw);
+            await Ps.RunAsync($"Get-VMGroup | Where-Object Name -eq '{group}' | Remove-VMGroup -Force -ErrorAction SilentlyContinue");
+        }
+    }
+
+    private static async Task<string> HostAddressesOf(string sw) => (await Ps.RunAsync(
+        $"(Get-NetIPAddress -InterfaceAlias 'vEthernet ({sw})' -AddressFamily IPv4 | Where-Object IPAddress -notlike '169.254.*' | Sort-Object IPAddress).IPAddress -join ','")).Trim();
+
+    /// <summary>"yes" once the host has its route to the subnet: Windows adds it a few seconds after the address.</summary>
+    private static async Task<string> ReachesAsync(string prefix, string sw) => (await Ps.RunAsync(
+        $"for ($i = 0; $i -lt 30; $i++) {{ if (Get-NetRoute -InterfaceAlias 'vEthernet ({sw})' -DestinationPrefix '{prefix}' -ErrorAction SilentlyContinue) " +
+        "{ 'yes'; break }; Start-Sleep -Milliseconds 500 }")).Trim();
+
+    [LiveChangeFact]
+    public async Task A_nat_always_has_its_gateway_on_the_host()
+    {
+        var sw = Unique("HVLT-IN"); var other = Unique("HVLT-IN2"); var nat = Unique("HVLT-NAT");
+        try
+        {
+            await Hv.CreateInternalSwitchAsync(sw);
+            await Nat.CreateNatNetworkAsync(sw, nat, "172.31.254.17", 28);
+            Assert.Equal(sw, Assert.Single(await Nat.GetNatNetworksAsync(), n => n.Name == nat).SwitchName);
+
+            // The same subnet on another switch: the NAT in use is kept, and the other card gets no address
+            await Hv.CreateInternalSwitchAsync(other);
+            var taken = await Assert.ThrowsAsync<PowerShellException>(() => Nat.CreateNatNetworkAsync(other, nat + "-2", "172.31.254.18", 28));
+            Assert.Contains(nat, taken.Message);
+            Assert.Equal("", await HostAddressesOf(other));
+
+            // The deleted NAT leaves its address: refused, then replaced on demand, in the same subnet and out of it
+            await Nat.RemoveNatNetworkAsync(nat);
+            var refused = await Assert.ThrowsAsync<PowerShellException>(() => Nat.CreateNatNetworkAsync(sw, nat, "172.31.254.30", 28));
+            Assert.Contains("172.31.254.17", refused.Message);
+            Assert.DoesNotContain(await Nat.GetNatNetworksAsync(), n => n.Name == nat);
+            foreach (var (gateway, prefix) in new[] { ("172.31.254.30", "172.31.254.16/28"), ("172.31.254.33", "172.31.254.32/28") })
+            {
+                await Nat.CreateNatNetworkAsync(sw, nat, gateway, 28, replaceAddress: true);
+                Assert.Equal(gateway, await HostAddressesOf(sw));
+                Assert.Equal(sw, Assert.Single(await Nat.GetNatNetworksAsync(), n => n.Name == nat).SwitchName);
+                Assert.Equal("yes", await ReachesAsync(prefix, sw));
+                Assert.Equal(gateway, await HostAddressesOf(sw));    // still there once Windows has checked it
+                await Nat.RemoveNatNetworkAsync(nat);
+            }
+
+            // A NAT Windows refuses (its name is taken) leaves the card as it was
+            await Nat.CreateNatNetworkAsync(sw, nat, "172.31.254.33", 28);
+            await Assert.ThrowsAsync<PowerShellException>(() => Nat.CreateNatNetworkAsync(other, nat, "172.31.254.65", 28));
+            Assert.Equal("", await HostAddressesOf(other));
+
+            // Same failure while replacing: the card keeps the address it had, and its route
+            await Ps.RunAsync($"New-NetIPAddress -InterfaceAlias 'vEthernet ({other})' -IPAddress 172.31.254.66 -PrefixLength 28 | Out-Null");
+            await Assert.ThrowsAsync<PowerShellException>(() => Nat.CreateNatNetworkAsync(other, nat, "172.31.254.65", 28, replaceAddress: true));
+            Assert.Equal("172.31.254.66", await HostAddressesOf(other));
+            Assert.Equal("yes", await ReachesAsync("172.31.254.64/28", other));
+        }
+        finally { await CleanupAsync(sw: sw, nat: nat); await CleanupAsync(sw: other, nat: nat + "-2"); }
+    }
+
+    [LiveChangeFact]
+    public async Task A_redirected_port_answers_then_closes()
+    {
+        // The target is a server of the test itself, on loopback: no guest needed
+        using var server = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0);
+        server.Start();
+        var target = ((System.Net.IPEndPoint)server.LocalEndpoint).Port;
+        var ports = new PortForwardService(Ps);
+        var used = System.Net.NetworkInformation.IPGlobalProperties.GetIPGlobalProperties().GetActiveTcpListeners().Select(e => e.Port).ToHashSet();
+        var port = Enumerable.Range(18080, 200).First(p => !used.Contains(p));
+        var rule = $"@(Get-NetFirewallRule -Name '{PortForwardService.RuleName(port)}' -ErrorAction SilentlyContinue).Count";
+        try
+        {
+            await ports.AddAsync(port, "127.0.0.1", target, openFirewall: true);
+            var added = Assert.Single(await ports.GetAllAsync(), f => f.ListenPort == port);
+            Assert.Equal(("127.0.0.1", target), (added.TargetAddress, added.TargetPort));
+            Assert.Equal("1", (await Ps.RunAsync(rule)).Trim());
+
+            var accept = server.AcceptTcpClientAsync();
+            using (var client = new System.Net.Sockets.TcpClient())
+            {
+                await client.ConnectAsync(HostNetwork.Addresses()[0], port).WaitAsync(TimeSpan.FromSeconds(5));
+                using var accepted = await accept.WaitAsync(TimeSpan.FromSeconds(5));
+                await accepted.GetStream().WriteAsync("lab"u8.ToArray());
+                var answer = new byte[3];
+                await client.GetStream().ReadExactlyAsync(answer).AsTask().WaitAsync(TimeSpan.FromSeconds(5));
+                Assert.Equal("lab"u8.ToArray(), answer);
+            }
+            Assert.Equal(LocalizationService.T("PF_ErrExists", port, $"127.0.0.1:{target}"),
+                         (await Assert.ThrowsAsync<InvalidOperationException>(() => ports.AddAsync(port, "127.0.0.1", 80, false))).Message);
+        }
+        finally { await ports.RemoveAsync(new PortForward("0.0.0.0", port, "127.0.0.1", target)); }
+        Assert.DoesNotContain(await ports.GetAllAsync(), f => f.ListenPort == port);
+        Assert.Equal("0", (await Ps.RunAsync(rule)).Trim());
+    }
+
+    [LiveChangeFact]
     public async Task Switch_namesakes_are_never_touched_by_name()
     {
         var name = Unique("HVLT-DUP");

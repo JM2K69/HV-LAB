@@ -21,7 +21,7 @@ Ouvrez la page **Labs** dans le menu de gauche, ou avec le bouton **Labs** de la
     - **RAM (Mo)**, **vCPU**, **IP fixe** et **DNS** ;
     - **Contrôleur** et **Membre** pour une VM Windows, **Utilisateur** pour une VM Linux ;
     - **Étiquettes**, séparées par des virgules, écrites dans les notes de la VM ;
-    - pour une VM Linux, les **commandes au premier démarrage**, une par ligne ;
+    - pour une VM Linux, les **commandes au premier démarrage**, un script `sh` gardé tel que vous l'écrivez ;
     - les flèches changent l'ordre de création, la corbeille retire la VM ;
     - **Ajouter une VM** ajoute une ligne.
 6. Cliquez sur **Enregistrer**. Un lab non enregistré est signalé par **Modifications non enregistrées**, et HV-LAB demande avant de les abandonner.
@@ -37,7 +37,8 @@ Un brouillon peut être enregistré sans mot de passe ; seul le déploiement l'e
 - **sera créé** : la ligne n'existe pas encore ;
 - **existe déjà** : elle reste inchangée ; pour une VM, elle est déjà dans le groupe Hyper-V du lab ;
 - **nom déjà pris** : une VM de ce nom existe sur l'hôte, mais en dehors du lab (sans groupe, ou dans le groupe d'un autre lab) ;
-- **impossible** : par exemple quand aucune image de base ne correspond, ou quand le disque d'une VM supprimée est resté dans le dossier des VM (`<dossier des VM>\<nom>\Virtual Hard Disks\<nom>.vhdx`).
+- **à vérifier** : rien ne bloque, mais le lab risque de ne pas marcher comme prévu, par exemple un commutateur qui existe déjà sans réseau NAT ; la confirmation rappelle ces points ;
+- **impossible** : par exemple quand aucune image de base ne correspond, quand deux VM auraient le même nom d'ordinateur (15 caractères au plus), quand la passerelle du lab est déjà utilisée par un autre commutateur de l'hôte, ou quand le disque d'une VM supprimée est resté dans le dossier des VM (`<dossier des VM>\<nom>\Virtual Hard Disks\<nom>.vhdx`).
 
 **Déployer** enregistre le lab, affiche le plan, puis demande confirmation. HV-LAB crée seulement ce qui manque : le commutateur et son NAT, le [contrôleur de domaine](#le-controleur-de-domaine) s'il y en a un, puis les autres VM dans l'ordre des lignes. Il place ensuite les VM dans un groupe Hyper-V nommé d'après le lab.
 
@@ -104,14 +105,14 @@ Les commentaires (`//`) et les virgules finales sont acceptés.
 |---|---|---|
 | `name` | Nom du lab, et de son groupe Hyper-V | Obligatoire |
 | `switch` | Commutateur de toutes les VM : utilisé s'il existe, sinon créé en commutateur interne | Obligatoire |
-| `nat` | `gateway` et `prefixLength` : réseau NAT créé avec le commutateur. Sa passerelle est aussi celle des IP fixes. | Aucun |
+| `nat` | `gateway` et `prefixLength` : réseau NAT du commutateur. Sa passerelle est aussi celle des IP fixes. | Aucun |
 | `password` | Mot de passe du compte des VM Windows (`Administrator`, ou `Admins` sous Windows 10/11), mot de passe de l'utilisateur des VM Linux, et mot de passe du compte qui joint le domaine | Obligatoire |
 | `language` | Langue et clavier des VM | `fr-FR` |
 | `timeZone` | Fuseau horaire des VM | `Romance Standard Time` |
 | `domain` | `name`, `user` (le compte autorisé à joindre, `Administrator` par défaut) et `ou` (facultatif) : le domaine que rejoignent les VM qui ont `join` | Aucun |
 | `vms` | Les VM, décrites ci-dessous | Obligatoire |
 
-Le NAT n'est créé qu'avec le commutateur. Quand le commutateur existe déjà, HV-LAB l'utilise tel quel.
+HV-LAB crée le NAT avec le commutateur, ou sur un commutateur interne où l'hôte n'a pas encore d'adresse. Tout autre commutateur est utilisé tel quel : quand son NAT manque, ou que l'hôte y a une autre adresse que `gateway`, le plan l'indique **à vérifier**. Le NAT se crée alors dans [Commutateurs & NAT](networking.md#reseaux-nat).
 
 ### Chaque VM
 
@@ -121,13 +122,13 @@ Le NAT n'est créé qu'avec le commutateur. Quand le commutateur existe déjà, 
 | `base` | Motif de l'identifiant d'OS de la base, avec `*` : l'image `BASE_*` la plus récente qui correspond est utilisée. Par exemple `"WindowsServer2025*"` ou `"LinuxAlma*"`. | Obligatoire |
 | `memoryMB` | Mémoire, en Mo | `2048` |
 | `cpu` | Processeurs | `2` |
-| `ip` | Adresse IPv4 fixe. Elle nécessite `nat`. | DHCP |
-| `dns` | Serveurs DNS, séparés par des virgules | Le contrôleur de domaine du lab s'il y en a un, sinon la passerelle du NAT |
+| `ip` | Adresse IPv4 fixe, dans le sous-réseau de `nat` et différente pour chaque VM. Elle nécessite `nat`. | DHCP |
+| `dns` | Serveurs DNS, séparés par des virgules | Le contrôleur de domaine du lab s'il y en a un, sinon les serveurs DNS de l'hôte puis `1.1.1.1` (le NAT de Windows ne répond pas aux requêtes DNS) ; sur un commutateur externe ou privé, la passerelle |
 | `domainController` | Windows Server : créé en premier et promu contrôleur du domaine de `domain` (un seul par lab) | `false` |
 | `join` | Windows : rejoindre le domaine de `domain` pendant l'installation | `false` |
 | `user` | Linux : l'utilisateur sudo | `labadmin` |
 | `tags` | [Étiquettes](virtual-machines.md#plusieurs-vm-a-la-fois) de la VM, par exemple `["web", "prod"]` | Aucune |
-| `commands` | Linux : [commandes au premier démarrage](linux.md), par exemple `["dnf -y install nginx"]` | Aucune |
+| `commands` | Linux : [commandes au premier démarrage](linux.md), par exemple `["dnf -y install nginx"]` ; chaque élément est une ligne du script | Aucune |
 
 L'identifiant d'OS est la partie du nom de fichier qui suit `BASE_`, par exemple `WindowsServer2025Standard(DesktopExperience)` ou `LinuxAlmaLinux`. Une VM Windows est créée comme avec [Créer une VM](create-vm.md), une VM Linux comme un [clone Linux](linux.md).
 

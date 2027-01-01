@@ -487,6 +487,7 @@
                         <RowDefinition Height="Auto"/>
                         <RowDefinition Height="Auto"/>
                         <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="Auto"/>
                     </Grid.RowDefinitions>
 
                     <!-- Headers -->
@@ -650,6 +651,87 @@
                                         Command="{x:Bind ViewModel.DisableIcsCommand}"
                                         IsEnabled="{x:Bind ViewModel.IsIcsOn, Mode=OneWay}"/>
                             </StackPanel>
+                        </StackPanel>
+                    </Expander>
+
+                    <!-- Port redirections: an address of this PC and a port → a VM of a lab -->
+                    <Expander Grid.Row="4" Header="{Binding [PF_Title], Source={StaticResource Loc}}" HorizontalAlignment="Stretch"
+                              HorizontalContentAlignment="Stretch">
+                        <StackPanel Spacing="12" Padding="0,8,0,4">
+                            <InfoBar IsOpen="True" Severity="Informational" IsClosable="False"
+                                     Message="{Binding [PF_Info], Source={StaticResource Loc}}"/>
+
+                            <TextBlock Text="{Binding [PF_Empty], Source={StaticResource Loc}}"
+                                       Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                       Visibility="{x:Bind helpers:Display.CollapsedWhen(ViewModel.HasPortForwards), Mode=OneWay}"/>
+                            <StackPanel Visibility="{x:Bind ViewModel.HasPortForwards, Mode=OneWay,
+                                                     Converter={StaticResource BoolToVisibilityConverter}}">
+                                <Grid Background="{ThemeResource SubtleFillColorSecondaryBrush}" ColumnSpacing="8"
+                                      Padding="12,8" CornerRadius="{StaticResource ControlCornerRadius}">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="240"/>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="80"/>
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Grid.Column="0" Text="{Binding [PF_ColAddress], Source={StaticResource Loc}}" FontWeight="SemiBold"/>
+                                    <TextBlock Grid.Column="1" Text="{Binding [PF_ColTarget], Source={StaticResource Loc}}" FontWeight="SemiBold"/>
+                                    <TextBlock Grid.Column="2" Text="{Binding [VM_ColActions], Source={StaticResource Loc}}" FontWeight="SemiBold"/>
+                                </Grid>
+                                <ItemsControl ItemsSource="{x:Bind ViewModel.PortForwards}">
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate x:DataType="models:PortForwardRow">
+                                            <Grid ColumnSpacing="8" Padding="12,4">
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="240"/>
+                                                    <ColumnDefinition Width="*"/>
+                                                    <ColumnDefinition Width="80"/>
+                                                </Grid.ColumnDefinitions>
+                                                <TextBlock Grid.Column="0" Text="{x:Bind Address}" IsTextSelectionEnabled="True"
+                                                           VerticalAlignment="Center" FontFamily="Consolas"/>
+                                                <TextBlock Grid.Column="1" Text="{x:Bind Target}" TextTrimming="CharacterEllipsis"
+                                                           VerticalAlignment="Center" FontFamily="Consolas"/>
+                                                <Button Grid.Column="2" Command="{Binding ViewModel.RemovePortForwardCommand, ElementName=PageRoot}" CommandParameter="{x:Bind}"
+                                                        Width="32" Height="32" Padding="0"
+                                                        AutomationProperties.Name="{x:Bind helpers:A11y.Action('Btn_Delete', Address)}"
+                                                        ToolTipService.ToolTip="{Binding [Btn_Delete], Source={StaticResource Loc}}">
+                                                    <FontIcon Glyph="&#xE74D;" FontSize="14"/>
+                                                </Button>
+                                            </Grid>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                            </StackPanel>
+
+                            <Grid ColumnSpacing="12">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="*"/>
+                                </Grid.ColumnDefinitions>
+                                <ComboBox Grid.Column="0" Header="{Binding [PF_Vm], Source={StaticResource Loc}}"
+                                          ItemsSource="{x:Bind ViewModel.ForwardTargets}" DisplayMemberPath="Label"
+                                          SelectedItem="{x:Bind ViewModel.SelectedForwardTarget, Mode=TwoWay}"
+                                          HorizontalAlignment="Stretch"
+                                          PlaceholderText="{Binding [PF_VmPlaceholder], Source={StaticResource Loc}}"/>
+                                <TextBox Grid.Column="1" Header="{Binding [PF_Address], Source={StaticResource Loc}}"
+                                         Text="{x:Bind ViewModel.ForwardAddress, Mode=TwoWay}" PlaceholderText="192.168.100.20"/>
+                            </Grid>
+                            <Grid ColumnSpacing="12">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="*"/>
+                                </Grid.ColumnDefinitions>
+                                <NumberBox Grid.Column="0" Header="{Binding [PF_ListenPort], Source={StaticResource Loc}}"
+                                           Value="{x:Bind ViewModel.ForwardListenPort, Mode=TwoWay}"
+                                           Minimum="1" Maximum="65535" SpinButtonPlacementMode="Compact"/>
+                                <NumberBox Grid.Column="1" Header="{Binding [PF_TargetPort], Source={StaticResource Loc}}"
+                                           Value="{x:Bind ViewModel.ForwardTargetPort, Mode=TwoWay}"
+                                           Minimum="1" Maximum="65535" SpinButtonPlacementMode="Compact"/>
+                            </Grid>
+                            <CheckBox Content="{Binding [PF_Firewall], Source={StaticResource Loc}}"
+                                      IsChecked="{x:Bind ViewModel.ForwardOpenFirewall, Mode=TwoWay}"/>
+                            <Button Content="{Binding [PF_Add], Source={StaticResource Loc}}"
+                                    Command="{x:Bind ViewModel.AddPortForwardCommand}"
+                                    Style="{StaticResource AccentButtonStyle}"/>
                         </StackPanel>
                     </Expander>
                 </Grid>

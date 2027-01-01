@@ -32,7 +32,7 @@ Laissez **Utiliser un fichier de réponse** coché pour une installation automat
 
 | Champ | Remarques |
 |---|---|
-| Nom de l'ordinateur | 15 caractères maximum. En mode lot, chaque VM reçoit son propre nom. |
+| Nom de l'ordinateur | 15 caractères maximum : un nom trop long est coupé, mais garde son numéro final (`SMADX-EXAMEN-VM01` donne `SMADX-EXAMEN-01`). En mode lot, chaque VM reçoit son propre nom. |
 | Mot de passe Administrateur | **Obligatoire**. Le mot de passe du [compte](#comptes) `Administrator`, ou `Admins` sous Windows 10/11. Le bouton en forme d'œil l'affiche ou le masque. |
 | Langue / Locale | `fr-FR`, `en-US`, `en-GB`, `de-DE`, `es-ES` ou `it-IT`. Définit la langue de l'interface, les paramètres régionaux système et utilisateur, et le clavier. |
 | Fuseau horaire | Par exemple `Romance Standard Time` (Paris) ou `Pacific Standard Time`. |

@@ -37,7 +37,7 @@ public class CloudInitTests
 
         var config = Config();
         config.RunCommands = CloudInitGenerator.ParseCommands(
-            "  dnf -y install nginx  \r\n\r\n# a comment\nsh -c 'echo \"a: b\" > /tmp/x' # trailing\n");
+            "\r\ndnf -y install nginx\r\nsh -c 'echo \"a: b\" > /tmp/x' # trailing\n\n");
         Assert.Equal(["dnf -y install nginx", "sh -c 'echo \"a: b\" > /tmp/x' # trailing"], config.RunCommands);
         var user = CloudInitGenerator.Generate(config).UserData;
         Assert.EndsWith("runcmd:\n  - \"dnf -y install nginx\"\n  - \"sh -c 'echo \\\"a: b\\\" > /tmp/x' # trailing\"\n", user);
@@ -49,8 +49,35 @@ public class CloudInitTests
     [InlineData("\n")]
     [InlineData("\r\n")]
     public void First_boot_commands_are_split_whatever_the_line_ending(string eol)
-        => Assert.Equal(["dnf -y install nginx", "systemctl enable --now nginx"],
+        => Assert.Equal(["# web server", "dnf -y install nginx", "", "systemctl enable --now nginx"],
                         CloudInitGenerator.ParseCommands(string.Join(eol, "# web server", "dnf -y install nginx", "", "systemctl enable --now nginx", "")));
+
+    /// <summary>A heredoc writes its lines as they are: YAML without its indentation or a script without #! is broken.</summary>
+    [Fact]
+    public void A_pasted_script_reaches_the_seed_as_typed()
+    {
+        string[] script =
+        [
+            "cat > /root/compose.yml <<'EOF'", "services:", "  web:", "    image: \"nginx\"   # latest", "", "EOF",
+            "cat > /usr/local/bin/backup.sh <<'EOF'", "#!/bin/bash", "tar czf /root/b.tgz /etc", "EOF",
+            "if [ -f /etc/debian_version ]; then", "\tapt-get -y install nginx", "fi",
+        ];
+        var config = Config();
+        config.RunCommands = CloudInitGenerator.ParseCommands(string.Join("\r", script) + "\r");
+        Assert.Equal(script, config.RunCommands);
+        Assert.Null(InputValidator.CheckLinuxCommands(config.RunCommands));
+
+        // What cloud-init rebuilds: each quoted item is one line of its script
+        var items = CloudInitGenerator.Generate(config).UserData.Split("runcmd:\n")[1].TrimEnd('\n').Split('\n');
+        Assert.Equal(script, items.Select(i => i["  - \"".Length..^1].Replace("\\\"", "\"").Replace("\\\\", "\\")));
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("\r\r")]
+    [InlineData("# nothing yet\r\r  # really")]
+    public void A_text_without_any_command_runs_nothing(string text)
+        => Assert.Empty(CloudInitGenerator.ParseCommands(text));
 
     [Theory]
     [InlineData("systemctl enable --now nginx", true)]
@@ -87,8 +114,8 @@ public class CloudInitTests
         var row = LabVmRow.From(new LabVm { Name = "WEB01", Base = "LinuxAlma*", Commands = ["a", "b"] });
         Assert.Equal($"a{Environment.NewLine}b", row.Commands);
         Assert.Equal(["a", "b"], row.ToVm().Commands);
-        row.Commands = "# web\ra\rb";            // edited in the page: the text box separates lines with \r
-        Assert.Equal(["a", "b"], row.ToVm().Commands);
+        row.Commands = "# web\rif a; then\r  b\rfi";   // edited in the page: the text box separates lines with \r
+        Assert.Equal(["# web", "if a; then", "  b", "fi"], row.ToVm().Commands);
         row.Base = "WindowsServer2025*";
         Assert.Null(row.ToVm().Commands);
     }
@@ -340,7 +367,7 @@ public class LinuxBaseTests
             SelectedBaseVhdx = path, SelectedSwitch = "NAT", AdminPassword = "Lab#2026", VmName = "WEB01",
             LinuxCommands = "# WordPress\rdnf -y install nginx\rsystemctl enable --now nginx",   // as the text box gives it
         };
-        const string expected = "runcmd:\n  - \"dnf -y install nginx\"\n  - \"systemctl enable --now nginx\"\n";
+        const string expected = "runcmd:\n  - \"# WordPress\"\n  - \"dnf -y install nginx\"\n  - \"systemctl enable --now nginx\"\n";
         vm.UpdateAnswerPreview();
         Assert.Contains(expected, vm.AnswerFilePreview);
         await vm.CreateVmAsync();

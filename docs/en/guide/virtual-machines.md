@@ -159,7 +159,8 @@ Select several VMs with ++ctrl++ or ++shift++. A bar then acts on all of them:
 
 - the **Group** list at the top of the page filters the VMs by group;
 - a series created in bulk becomes a group named after its prefix (an option of [Create a VM](create-vm.md#identity) and Quick VM);
-- a [deployed lab](labs.md) becomes a group named after the lab.
+- a [deployed lab](labs.md) becomes a group named after the lab;
+- a group is removed with its last VM, whether that VM is deleted or taken out of the group.
 
 **Tags** are free labels (`web`, `prod`, `customer-x`…), and a VM can have several:
 

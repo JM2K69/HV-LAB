@@ -19,6 +19,7 @@ internal sealed class FakePowerShellRunner(Func<string, string> respond) : IPowe
 internal sealed class FakeDialogService(bool answer = true) : IDialogService
 {
     public int Calls { get; private set; }
+    public bool Answer { get; set; } = answer;
     /// <summary>Check box state returned by <see cref="ConfirmWithOptionAsync"/>; null keeps the default.</summary>
     public bool? Option { get; set; }
     public string? PromptAnswer { get; set; }
@@ -34,7 +35,7 @@ internal sealed class FakeDialogService(bool answer = true) : IDialogService
     {
         Calls++;
         LastContent = content;
-        return Task.FromResult(answer);
+        return Task.FromResult(Answer);
     }
 
     public Task<(bool Confirmed, bool Option)> ConfirmWithOptionAsync(string title, string content, string primaryButtonText,
@@ -43,7 +44,7 @@ internal sealed class FakeDialogService(bool answer = true) : IDialogService
         Calls++;
         LastContent = content;
         LastOptionLabel = optionLabel;
-        return Task.FromResult((answer, optionLabel is not null && (Option ?? optionDefault)));
+        return Task.FromResult((Answer, optionLabel is not null && (Option ?? optionDefault)));
     }
 
     public string? LastPromptInitial { get; private set; }

@@ -57,7 +57,7 @@ No Internet in the VM
 :   Check that:
 
     - the VM is on the internal switch that has the [NAT network](guide/networking.md#nat-networks);
-    - the VM has a static IP in the NAT subnet, with the NAT gateway as its default gateway and a DNS server.
+    - the VM has a static IP in the NAT subnet, with the NAT gateway as its default gateway and a DNS server other than that gateway (Windows NAT does not answer DNS queries).
 
 ## Report a problem
 

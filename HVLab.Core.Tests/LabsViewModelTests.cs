@@ -111,6 +111,35 @@ public class LabsViewModelTests
     }
 
     [Fact]
+    public async Task Ticking_a_member_turns_the_lab_domain_on()
+    {
+        var (vm, _, _, _) = Editor();
+        await vm.LoadAsync();
+        await vm.NewLabCommand.ExecuteAsync(null);
+        while (vm.Vms.Count > 0) vm.RemoveVmCommand.Execute(vm.Vms[0]);
+        vm.UseDomain = false;
+        vm.AddVmCommand.Execute(null);
+        vm.Vms.Single().Base = "WindowsServer2025Standard*";
+        Assert.False(vm.UseDomain);
+        vm.Vms.Single().Join = true;                                     // else the member would silently join nothing
+        Assert.True(vm.UseDomain);
+    }
+
+    [Fact]
+    public async Task The_confirmation_repeats_what_the_plan_flags()
+    {
+        var (vm, hv, dialogs, _) = Editor(answer: false);
+        hv.HostAddresses["vEthernet (LAN)"] = "192.168.100.1";           // the gateway, but no NAT behind it
+        await vm.LoadAsync();
+        await vm.NewLabCommand.ExecuteAsync(null);
+        vm.SwitchName = "LAN";
+        vm.Password = "Lab#2026";
+        await vm.DeployCommand.ExecuteAsync(null);
+        Assert.Contains(vm.Plan, s => s.Action == LabBlueprintService.Warning);
+        Assert.EndsWith("\n\n" + LocalizationService.T("LAB_NatNone", "LAN"), dialogs.LastContent);
+    }
+
+    [Fact]
     public async Task Rows_keep_the_creation_order_and_drop_what_does_not_apply()
     {
         var (vm, _, _, _) = Editor();

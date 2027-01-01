@@ -10,9 +10,25 @@ internal sealed class FakeNatService : INatService
     public List<NatNetwork> Nats { get; set; } = [];
     public Task<List<NatNetwork>> GetNatNetworksAsync() => Task.FromResult(Nats.ToList());
     public List<string> Created { get; } = [];
-    public Task CreateNatNetworkAsync(string switchName, string natName, string gatewayIP, int prefixLength)
-    { Created.Add($"{natName} {switchName} {gatewayIP}/{prefixLength}"); return Task.CompletedTask; }
+    public Task CreateNatNetworkAsync(string switchName, string natName, string gatewayIP, int prefixLength, bool replaceAddress = false)
+    { Created.Add($"{natName} {switchName} {gatewayIP}/{prefixLength}{(replaceAddress ? " replace" : "")}"); return Task.CompletedTask; }
     public Task RemoveNatNetworkAsync(string name) => Task.CompletedTask;
+}
+
+internal sealed class FakePortForwardService : IPortForwardService
+{
+    public List<PortForward> Forwards { get; } = [];
+    public bool FirewallOpened { get; private set; }
+    public Exception? Fails { get; set; }
+    public Task<List<PortForward>> GetAllAsync() => Task.FromResult(Forwards.ToList());
+    public Task AddAsync(int listenPort, string targetAddress, int targetPort, bool openFirewall)
+    {
+        if (Fails is not null) throw Fails;
+        Forwards.Add(new PortForward("0.0.0.0", listenPort, targetAddress, targetPort));
+        FirewallOpened = openFirewall;
+        return Task.CompletedTask;
+    }
+    public Task RemoveAsync(PortForward forward) { Forwards.Remove(forward); return Task.CompletedTask; }
 }
 
 public class TopologyTests
@@ -150,7 +166,103 @@ public class SwitchViewModelTests
         };
         var nat = new FakeNatService { Nats = [new NatNetwork { Name = "NAT-LAB", InternalIPInterfaceAddressPrefix = "192.168.100.0/24", SwitchName = "LAB" }] };
         var dialogs = new FakeDialogService();
-        return (new VirtualSwitchesViewModel(hv, nat, dialogs), hv, nat, dialogs);
+        return (new VirtualSwitchesViewModel(hv, nat, dialogs, new FakePortForwardService()), hv, nat, dialogs);
+    }
+
+    // ─── Creating a NAT ─────────────────────────────────────────────────────
+
+    private static async Task<VirtualSwitchesViewModel> NewNatAsync(VirtualSwitchesViewModel vm, string gateway)
+    {
+        await vm.RefreshAsync();
+        (vm.NewNatName, vm.SelectedNatSwitch, vm.NatGatewayIP) = ("NEW", "LAB", gateway);
+        await vm.CreateNatCommand.ExecuteAsync(null);
+        return vm;
+    }
+
+    [Fact]
+    public async Task A_switch_that_has_a_nat_is_refused_another_one()
+    {
+        var (vm, _, nat, _) = Create();
+        await NewNatAsync(vm, "192.168.50.1");
+        Assert.Equal(LocalizationService.T("ICS_ErrNatOnSwitch", "NAT-LAB"), vm.ErrorMessage);
+        Assert.Empty(nat.Created);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task The_address_a_deleted_nat_left_is_only_replaced_when_the_user_agrees(bool agrees)
+    {
+        var (vm, _, nat, dialogs) = Create();
+        nat.Nats = [];                                            // deleted: the host keeps 192.168.100.1 on LAB
+        dialogs.Answer = agrees;
+        await NewNatAsync(vm, "192.168.50.1");
+        Assert.Equal(LocalizationService.T("SW_NatAddressText", "192.168.100.1", "LAB", "192.168.50.1"), dialogs.LastContent);
+        Assert.Equal(agrees ? ["NEW LAB 192.168.50.1/24 replace"] : Array.Empty<string>(), nat.Created);
+        Assert.False(vm.IsLoading);
+    }
+
+    [Fact]
+    public async Task The_same_gateway_or_a_free_switch_asks_nothing()
+    {
+        var (vm, hv, nat, dialogs) = Create();
+        nat.Nats = [];
+        await NewNatAsync(vm, "192.168.100.1");
+        hv.HostAddresses.Clear();
+        await NewNatAsync(vm, "192.168.50.1");
+        Assert.Equal(["NEW LAB 192.168.100.1/24", "NEW LAB 192.168.50.1/24"], nat.Created);
+        Assert.Equal(0, dialogs.Calls);
+    }
+
+    [Fact]
+    public async Task A_network_that_windows_runs_itself_is_left_alone()
+    {
+        var (vm, hv, nat, _) = Create();
+        nat.Nats = [];
+        hv.HostAddresses["vEthernet (LAB)"] = TopologyBuilder.IcsHostAddress;
+        hv.Ics = new IcsStatus("Ethernet", "vEthernet (LAB)");
+        await NewNatAsync(vm, "192.168.50.1");
+        Assert.Equal(LocalizationService.T("SW_ErrIcsOnSwitch"), vm.ErrorMessage);
+
+        hv.Switches[0].Id = "C08CB7B8-9B3C-408E-8E30-5E16A3AEB444";
+        await NewNatAsync(vm, "192.168.50.1");
+        Assert.Equal(LocalizationService.T("SW_ErrDefaultSwitch"), vm.ErrorMessage);
+        Assert.Empty(nat.Created);
+    }
+
+    // ─── Port redirections ──────────────────────────────────────────────────
+
+    [Fact]
+    public async Task A_port_of_this_pc_is_redirected_to_the_chosen_vm()
+    {
+        var (_, hv, nat, dialogs) = Create();
+        var forwards = new FakePortForwardService();
+        var vm = new VirtualSwitchesViewModel(hv, nat, dialogs, forwards) { HostAddresses = () => ["192.168.1.20"] };
+        await vm.RefreshAsync();
+        Assert.False(vm.HasPortForwards);
+        vm.SelectedForwardTarget = Assert.Single(vm.ForwardTargets);
+        Assert.Equal("192.168.100.10", vm.ForwardAddress);
+        await vm.AddPortForwardCommand.ExecuteAsync(null);
+
+        var row = Assert.Single(vm.PortForwards);
+        Assert.Equal(("192.168.1.20:8080", "192.168.100.10:80 (SRV-01)"), (row.Address, row.Target));   // what to open, where it leads
+        Assert.True(forwards.FirewallOpened);
+        Assert.Equal(LocalizationService.T("PF_Added", 8080), vm.Status);
+        Assert.Equal("192.168.100.10", vm.ForwardAddress);        // ready for another port of the same VM
+
+        await vm.RemovePortForwardCommand.ExecuteAsync(row);
+        Assert.Empty(forwards.Forwards);
+        Assert.False(vm.HasPortForwards);
+    }
+
+    [Fact]
+    public async Task A_refused_redirection_says_why()
+    {
+        var (_, hv, nat, dialogs) = Create();
+        var vm = new VirtualSwitchesViewModel(hv, nat, dialogs, new FakePortForwardService { Fails = new InvalidOperationException("taken") });
+        await vm.AddPortForwardCommand.ExecuteAsync(null);
+        Assert.Equal("taken", vm.ErrorMessage);
+        Assert.False(vm.IsLoading);
     }
 
     [Fact]
@@ -245,8 +357,68 @@ public class SwitchViewModelTests
     }
 }
 
+public class PortForwardServiceTests
+{
+    private static PortForwardService Service(FakePowerShellRunner runner, params int[] listening) => new(runner)
+    {
+        ReadEntries = () => [new("0.0.0.0/8080", "192.168.100.20/80"), new("*/2222", "192.168.100.20/22"), new("broken", "x")],
+        ListeningPorts = () => listening,
+    };
+
+    [Fact]
+    public async Task Redirections_are_read_as_windows_stores_them()
+        => Assert.Equal([new PortForward("*", 2222, "192.168.100.20", 22), new PortForward("0.0.0.0", 8080, "192.168.100.20", 80)],
+                        await Service(new(_ => "")).GetAllAsync());
+
+    [Fact]
+    public async Task A_port_that_cannot_be_used_is_refused_before_anything_is_changed()
+    {
+        var runner = new FakePowerShellRunner(_ => "");
+        var service = Service(runner, 443);
+        async Task<string> Refused(int port, string address = "192.168.100.20", int target = 80)
+            => (await Assert.ThrowsAnyAsync<Exception>(() => service.AddAsync(port, address, target, true))).Message;
+        Assert.Equal(LocalizationService.T("PF_ErrAddress"), await Refused(9000, "WEB01"));
+        Assert.Equal(LocalizationService.T("PF_ErrPort"), await Refused(0));
+        Assert.Equal(LocalizationService.T("PF_ErrPort"), await Refused(9000, target: 70000));
+        Assert.Equal(LocalizationService.T("PF_ErrExists", 8080, "192.168.100.20:80"), await Refused(8080));
+        Assert.Equal(LocalizationService.T("PF_ErrInUse", 443), await Refused(443));
+        Assert.Empty(runner.Scripts);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task The_firewall_is_opened_only_when_asked_and_closed_with_the_redirection(bool open)
+    {
+        var runner = new FakePowerShellRunner(_ => "");
+        var service = Service(runner);
+        await service.AddAsync(9000, "192.168.100.20", 80, open);
+        Assert.Contains("listenport=$port connectaddress=192.168.100.20 connectport=80", runner.Scripts[0]);
+        Assert.Contains($"if (${(open ? "true" : "false")}) {{", runner.Scripts[0]);
+        await service.RemoveAsync(new PortForward("0.0.0.0", 9000, "192.168.100.20", 80));
+        Assert.Contains("delete v4tov4 listenaddress='0.0.0.0' listenport=9000", runner.Scripts[1]);
+        Assert.Contains("Remove-NetFirewallRule -Name 'HVLAB-PORTPROXY-9000'", runner.Scripts[1]);
+    }
+}
+
 public class NetworkScriptTests
 {
+    [Fact]
+    public async Task A_nat_is_never_created_without_its_gateway()
+    {
+        var runner = new FakePowerShellRunner(_ => "");
+        await new NatService(runner).CreateNatNetworkAsync("LAB", "NAT", "172.31.254.14", 28);
+        var script = runner.Scripts.Single();
+        int At(string text) { var i = script.IndexOf(text, StringComparison.Ordinal); Assert.True(i >= 0, text); return i; }
+        Assert.True(At("##Err_NatAddress|") < At("New-NetIPAddress -IPAddress $gatewayIP"));   // another address: refused first
+        Assert.True(At("##Err_NatExists|") < At("Remove-NetNat"));                            // a NAT in use is never replaced
+        Assert.True(At("New-NetIPAddress -IPAddress $gatewayIP") < At("New-NetNat -Name"));
+        Assert.True(At("New-NetNat -Name") < At("Remove-NetIPAddress -IPAddress $address"));  // the old address goes last
+        Assert.Contains("'172.31.254.0'", script);
+        Assert.Contains("'255.255.255.240'", script);
+        Assert.Contains("$replace      = $false", script);
+    }
+
     [Fact]
     public async Task Switch_type_change_rolls_back_on_failure()
     {

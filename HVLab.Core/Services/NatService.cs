@@ -34,37 +34,75 @@ public class NatService(IPowerShellRunner ps, IHyperVWmi? wmi = null) : INatServ
         return $"{network >> 24}.{(network >> 16) & 0xFF}.{(network >> 8) & 0xFF}.{network & 0xFF}/{prefixLength}";
     }
 
-    public async Task CreateNatNetworkAsync(string switchName, string natName, string gatewayIP, int prefixLength)
+    /// <summary>The host's network card on a switch, as Windows names it: "vEthernet (LAB-NAT)".</summary>
+    public static string HostCard(string switchName) => $"vEthernet ({switchName})";
+
+    /// <summary>
+    /// Gives the host the gateway address on the switch, then creates the NAT. Either both are there at the end, or an
+    /// error says why: another address on the card (unless <paramref name="replaceAddress"/>), or a NAT network of the
+    /// same subnet already in use. A NAT left without any host address in its subnet serves nobody: it is replaced.
+    /// </summary>
+    public async Task CreateNatNetworkAsync(string switchName, string natName, string gatewayIP, int prefixLength,
+                                            bool replaceAddress = false)
     {
         gatewayIP = NormalizeGateway(gatewayIP, prefixLength)
             ?? throw new ArgumentException(LocalizationService.Instance["SW_ErrInvalidGateway"]);
+        var prefix = NetworkPrefix(gatewayIP, prefixLength);
         var script = $$"""
             $switchName   = '{{Esc(switchName)}}'
             $natName      = '{{Esc(natName)}}'
             $gatewayIP    = '{{gatewayIP}}'
             $prefixLength = {{prefixLength}}
-            $prefix       = '{{NetworkPrefix(gatewayIP, prefixLength)}}'
+            $prefix       = '{{prefix}}'
+            $network      = ([ipaddress]'{{prefix.Split('/')[0]}}').Address
+            $mask         = ([ipaddress]'{{InputValidator.FormatIpv4(uint.MaxValue << (32 - prefixLength))}}').Address
+            $replace      = ${{(replaceAddress ? "true" : "false")}}
 
-            $adapter = Get-NetAdapter | Where-Object { $_.Name -eq "vEthernet ($switchName)" }
+            # The card of a switch that was just created can take a moment to show up
+            $adapter = $null
+            for ($i = 0; $i -lt 30 -and -not $adapter; $i++) {
+                if ($i -gt 0) { Start-Sleep -Milliseconds 500 }
+                $adapter = Get-NetAdapter | Where-Object { $_.Name -eq "vEthernet ($switchName)" } | Select-Object -First 1
+            }
             if (-not $adapter) {
                 throw "##Err_NoAdapter|$switchName"
             }
+            $index = $adapter.InterfaceIndex
 
-            $existingIP = Get-NetIPAddress -InterfaceIndex $adapter.InterfaceIndex -AddressFamily IPv4 -ErrorAction SilentlyContinue |
-                          Where-Object { $_.IPAddress -notlike '169.254.*' } |
-                          Select-Object -First 1
-            if (-not $existingIP) {
-                New-NetIPAddress -IPAddress $gatewayIP -PrefixLength $prefixLength `
-                                 -InterfaceIndex $adapter.InterfaceIndex -ErrorAction Stop | Out-Null
+            $addresses = @(Get-NetIPAddress -InterfaceIndex $index -AddressFamily IPv4 -ErrorAction SilentlyContinue |
+                           Where-Object { $_.IPAddress -notlike '169.254.*' } | ForEach-Object { $_.IPAddress })
+            $hasGateway = $addresses -contains $gatewayIP
+            if (-not $hasGateway -and $addresses.Count -gt 0 -and -not $replace) {
+                throw "##Err_NatAddress|$switchName|$($addresses -join ', ')|$gatewayIP"
             }
 
-            $existingNat = Get-NetNat | Where-Object { $_.InternalIPInterfaceAddressPrefix -eq $prefix }
+            $existingNat = Get-NetNat | Where-Object { $_.InternalIPInterfaceAddressPrefix -eq $prefix } | Select-Object -First 1
             if ($existingNat) {
-                Remove-NetNat -Name $existingNat.Name -Confirm:$false -ErrorAction SilentlyContinue
+                $user = Get-NetIPAddress -AddressFamily IPv4 -ErrorAction SilentlyContinue |
+                        Where-Object { (([ipaddress]$_.IPAddress).Address -band $mask) -eq $network } | Select-Object -First 1
+                if ($user) { throw "##Err_NatExists|$($existingNat.Name)|$prefix|$($user.InterfaceAlias)" }
+                Remove-NetNat -Name $existingNat.Name -Confirm:$false -ErrorAction Stop
             }
 
-            New-NetNat -Name $natName -InternalIPInterfaceAddressPrefix $prefix -ErrorAction Stop | Out-Null
-            Write-Output "NAT '$natName' créé : $prefix via $gatewayIP"
+            if (-not $hasGateway) {
+                New-NetIPAddress -IPAddress $gatewayIP -PrefixLength $prefixLength -InterfaceIndex $index -ErrorAction Stop | Out-Null
+            }
+            try {
+                New-NetNat -Name $natName -InternalIPInterfaceAddressPrefix $prefix -ErrorAction Stop | Out-Null
+            }
+            catch {
+                # No NAT: the card keeps only the addresses it had, so that trying again starts from the same point
+                if (-not $hasGateway) {
+                    Remove-NetIPAddress -IPAddress $gatewayIP -InterfaceIndex $index -Confirm:$false -ErrorAction SilentlyContinue
+                }
+                throw
+            }
+            # The old addresses go last: a refused NAT never leaves the host without the one it had
+            if ($replace) {
+                foreach ($address in $addresses | Where-Object { $_ -ne $gatewayIP }) {
+                    Remove-NetIPAddress -IPAddress $address -InterfaceIndex $index -Confirm:$false -ErrorAction SilentlyContinue
+                }
+            }
             """;
         await ps.RunAsync(script);
     }

@@ -21,7 +21,7 @@ Open the **Labs** page from the left menu, or with the **Labs** button of the **
     - **RAM (MB)**, **vCPU**, **Static IP** and **DNS**;
     - **Controller** and **Member** for a Windows VM, **User** for a Linux VM;
     - **Tags**, comma-separated, written into the VM notes;
-    - for a Linux VM, the **commands at first boot**, one per line;
+    - for a Linux VM, the **commands at first boot**, an `sh` script kept as you write it;
     - the arrows change the creation order, the bin removes the VM;
     - **Add a VM** adds a row.
 6. Click **Save**. An unsaved lab shows **Unsaved changes**, and HV-LAB asks before discarding them.
@@ -37,7 +37,8 @@ A draft can be saved without a password; only deploying needs it.
 - **will be created**: the item does not exist yet;
 - **already exists**: it is left unchanged; for a VM, it is already in the Hyper-V group of the lab;
 - **name taken**: a VM with this name exists on the host, but outside the lab (no group, or the group of another lab);
-- **impossible**: for example when no base image matches, or when the disk of a deleted VM was left in the VMs folder (`<VMs folder>\<name>\Virtual Hard Disks\<name>.vhdx`).
+- **to check**: nothing blocks, but the lab may not work as expected, for example a switch that already exists without a NAT network; the confirmation repeats these points;
+- **impossible**: for example when no base image matches, when two VMs would get the same computer name (15 characters at most), when the lab gateway is already used by another switch of the host, or when the disk of a deleted VM was left in the VMs folder (`<VMs folder>\<name>\Virtual Hard Disks\<name>.vhdx`).
 
 **Deploy** saves the lab, shows the plan, then asks for confirmation. HV-LAB creates only what is missing: the switch and its NAT, the [domain controller](#the-domain-controller) if there is one, then the other VMs in row order. It then puts the VMs in a Hyper-V group named after the lab.
 
@@ -104,14 +105,14 @@ Comments (`//`) and trailing commas are allowed.
 |---|---|---|
 | `name` | Name of the lab, and of its Hyper-V group | Required |
 | `switch` | Switch of every VM: used if it exists, else created as an internal switch | Required |
-| `nat` | `gateway` and `prefixLength`: NAT network created with the switch. Its gateway is also the gateway of the static IPs. | None |
+| `nat` | `gateway` and `prefixLength`: NAT network of the switch. Its gateway is also the gateway of the static IPs. | None |
 | `password` | Password of the account of the Windows VMs (`Administrator`, or `Admins` on Windows 10/11), user password of the Linux VMs, and password of the domain join account | Required |
 | `language` | Language and keyboard of the VMs | `fr-FR` |
 | `timeZone` | Time zone of the VMs | `Romance Standard Time` |
 | `domain` | `name`, `user` (the account allowed to join, `Administrator` by default) and `ou` (optional): the domain joined by the VMs that have `join` | None |
 | `vms` | The VMs, described below | Required |
 
-The NAT is only created together with the switch. When the switch already exists, HV-LAB uses it as it is.
+HV-LAB creates the NAT with the switch, or on an internal switch where the host has no address yet. Any other switch is used as it is: when its NAT is missing, or the host has another address than `gateway` there, the plan shows it as **to check**. Create the NAT in [Switches & NAT](networking.md#nat-networks) then.
 
 ### Each VM
 
@@ -121,13 +122,13 @@ The NAT is only created together with the switch. When the switch already exists
 | `base` | Pattern of the base's OS identifier, with `*`: the newest matching `BASE_*` image is used. For example `"WindowsServer2025*"` or `"LinuxAlma*"`. | Required |
 | `memoryMB` | Memory, in MB | `2048` |
 | `cpu` | Processors | `2` |
-| `ip` | Static IPv4 address. It needs `nat`. | DHCP |
-| `dns` | DNS servers, comma-separated | The lab's domain controller if there is one, else the NAT gateway |
+| `ip` | Static IPv4 address, in the `nat` subnet and different for each VM. It needs `nat`. | DHCP |
+| `dns` | DNS servers, comma-separated | The lab's domain controller if there is one, else the DNS servers of the host, then `1.1.1.1` (Windows NAT does not answer DNS queries); on an external or private switch, the gateway |
 | `domainController` | Windows Server: created first and promoted to domain controller of `domain` (one per lab) | `false` |
 | `join` | Windows: join the domain of `domain` during setup | `false` |
 | `user` | Linux: the sudo user | `labadmin` |
 | `tags` | [Tags](virtual-machines.md#several-vms-at-once) of the VM, for example `["web", "prod"]` | None |
-| `commands` | Linux: [commands at first boot](linux.md), for example `["dnf -y install nginx"]` | None |
+| `commands` | Linux: [commands at first boot](linux.md), for example `["dnf -y install nginx"]`; each item is one line of the script | None |
 
 The OS identifier is the part of the file name that follows `BASE_`, for example `WindowsServer2025Standard(DesktopExperience)` or `LinuxAlmaLinux`. A Windows VM is created as with [Create a VM](create-vm.md), a Linux VM as a [Linux clone](linux.md).
 

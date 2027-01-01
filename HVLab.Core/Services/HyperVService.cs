@@ -332,8 +332,12 @@ public partial class HyperVService(IPowerShellRunner ps, IHyperVWmi? wmi = null)
                     if ($item -and $vmRoot -and $item.FullName.TrimEnd('\') -ieq $vmRoot.TrimEnd('\')) { break }
                 }
             }
+            {{GroupFunctions}}
+            # The group of a lab goes with its last VM; a group that cannot be read never prevents the delete
+            $groups = @(try { Get-GroupsOf @("$($vm.Id)") } catch { })
             if ($vm.State -ne 'Off') { Stop-VM -VM $vm -TurnOff -Force -ErrorAction Stop }
             Remove-VM -VM $vm -Force -ErrorAction Stop
+            foreach ($group in $groups) { try { Remove-GroupIfEmpty $group } catch { } }
             foreach ($f in $files) {
                 # Hyper-V can keep a disk open for a moment after Remove-VM
                 for ($i = 0; $i -lt 20 -and (Test-Path -LiteralPath $f); $i++) {
@@ -527,27 +531,49 @@ public partial class HyperVService(IPowerShellRunner ps, IHyperVWmi? wmi = null)
         return "@(" + string.Join(", ", vmNames.Select(VmExpr)) + ")";
     }
 
+    /// <summary>
+    /// Members of a VM group read through WMI: the Hyper-V module keeps showing the ones its own session has just
+    /// removed, so a group was never seen empty and a VM put back was taken for a member.
+    /// </summary>
+    internal const string GroupFunctions = """
+        function Get-GroupVmIds($group) {
+            $id  = "$($group.InstanceId)"
+            $wmi = @(Get-CimInstance -Namespace root/virtualization/v2 -ClassName Msvm_VirtualSystemCollection -ErrorAction Stop |
+                     Where-Object { "$($_.InstanceID) $($_.CollectionID)" -like "*$id*" })
+            if ($wmi.Count -ne 1) { throw "VM group '$($group.Name)' not found through WMI" }
+            @(Get-CimAssociatedInstance -InputObject $wmi[0] -ResultClassName Msvm_ComputerSystem -ErrorAction Stop | ForEach-Object { $_.Name })
+        }
+        function Get-GroupsOf($ids) {
+            @(Get-VMGroup | Where-Object { "$($_.GroupType)" -eq 'VMCollectionType' } |
+              Where-Object { @(Get-GroupVmIds $_ | Where-Object { $ids -contains $_ }).Count -gt 0 })
+        }
+        function Remove-GroupIfEmpty($group) {
+            if (@(Get-GroupVmIds $group).Count -eq 0) { Remove-VMGroup -VMGroup $group -Force -ErrorAction Stop }
+        }
+        """;
+
     public Task AddToGroupAsync(string groupName, IReadOnlyList<string> vmNames)
         => RunScriptAsync($$"""
             Import-Module Hyper-V -ErrorAction Stop
+            {{GroupFunctions}}
             $group = Get-VMGroup -Name '{{Esc(groupName)}}' -ErrorAction SilentlyContinue | Select-Object -First 1
             if (-not $group) { $group = New-VMGroup -Name '{{Esc(groupName)}}' -GroupType VMCollectionType -ErrorAction Stop }
+            $members = @(Get-GroupVmIds $group)
             foreach ($vm in {{VmList(vmNames)}}) {
-                if (-not ($group.VMMembers | Where-Object { $_.Id -eq $vm.Id })) { Add-VMGroupMember -VMGroup $group -VM $vm -ErrorAction Stop }
+                if ($members -notcontains "$($vm.Id)") { Add-VMGroupMember -VMGroup $group -VM $vm -ErrorAction Stop }
             }
             """);
 
     public Task RemoveFromGroupsAsync(IReadOnlyList<string> vmNames)
         => RunScriptAsync($$"""
             Import-Module Hyper-V -ErrorAction Stop
-            $ids = @({{VmList(vmNames)}} | ForEach-Object { $_.Id })
-            foreach ($group in @(Get-VMGroup)) {
-                $members = @($group.VMMembers | Where-Object { $ids -contains $_.Id })
-                if ($members.Count -eq 0) { continue }
-                foreach ($vm in $members) { Remove-VMGroupMember -VMGroup $group -VM $vm -ErrorAction Stop }
+            {{GroupFunctions}}
+            $vms = {{VmList(vmNames)}}
+            foreach ($group in @(Get-GroupsOf @($vms | ForEach-Object { "$($_.Id)" }))) {
+                $members = @(Get-GroupVmIds $group)
+                foreach ($vm in @($vms | Where-Object { $members -contains "$($_.Id)" })) { Remove-VMGroupMember -VMGroup $group -VM $vm -ErrorAction Stop }
                 # A group these VMs leave empty is removed
-                $left = Get-VMGroup -Name $group.Name -ErrorAction SilentlyContinue | Select-Object -First 1
-                if ($left -and -not $left.VMMembers -and -not $left.VMGroupMembers) { Remove-VMGroup -VMGroup $left -Force -ErrorAction SilentlyContinue }
+                Remove-GroupIfEmpty $group
             }
             """);
 

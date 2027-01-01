@@ -47,6 +47,9 @@ public class HyperVLiveLabTests
     private const string Gateway = "172.31.253.1", WinIp = "172.31.253.10", LinuxIp = "172.31.253.11",
                          LinuxRunCmdIp = "172.31.253.12";
 
+    /// <summary>What a static IP behind the NAT gets when the blueprint names no DNS server.</summary>
+    private static IEnumerable<string> DefaultDns => HostNetwork.DnsServers().Take(2).Append(HostNetwork.PublicDns).Distinct();
+
     /// <summary>Windows setup from a base (specialize, OOBE) until the administrator can log on.</summary>
     private static readonly TimeSpan GuestReady = TimeSpan.FromMinutes(25);
 
@@ -300,6 +303,56 @@ public class HyperVLiveLabTests
         finally { await CleanupAsync([name], sw: lab.Switch, nat: $"{lab.Name}-NAT", group: lab.Name); }
     }
 
+    /// <summary>
+    /// One Linux clone, about two minutes: its pasted script runs as typed (a heredoc, an indented block), names are
+    /// resolved behind the NAT without any DNS in the blueprint, and a port of this PC leads to its SSH server.
+    /// </summary>
+    [LiveGuestFact]
+    public async Task A_linux_lab_resolves_names_runs_its_script_and_answers_on_a_redirected_port()
+    {
+        var tag = Tag();
+        var linux = (await Vhdx.GetBaseVhdxListAsync(BasesFolder)).FirstOrDefault(b => b.IsBuilt && b.IsLinux)
+                    ?? throw new Xunit.Sdk.XunitException($"no Linux base in {BasesFolder}");
+        // SSH on the second address proves both: the script only adds it once a name is resolved
+        var script = string.Join('\r', "# HV-LAB live test", "cat > /root/hvlt.sh <<'EOF'", "#!/bin/sh",
+            "for i in $(seq 1 30); do", "    if getent hosts example.com; then", $"        ip addr add {LinuxRunCmdIp}/24 dev eth0", "        exit 0", "    fi",
+            "", "    sleep 2", "done", "EOF", "sh /root/hvlt.sh");
+        var lab = new LabBlueprint
+        {
+            Name = $"HVLT-LNX-{tag}", Switch = $"HVLT-LNXSW-{tag}", Nat = new LabNat { Gateway = Gateway, PrefixLength = 24 }, Password = $"Hv!{tag}-Lab9",
+            Vms = [new LabVm { Name = $"HVLT-L-{tag}", Base = linux.OsIdentifier, Ip = LinuxIp, User = "hvlt", Commands = [.. CloudInitGenerator.ParseCommands(script)] }],
+        };
+        var svc = new LabBlueprintService(Hv, Nat, Vhdx) { BaseFolder = () => BasesFolder, VmsFolder = () => Folder };
+        var ports = new PortForwardService(Ps);
+        var used = System.Net.NetworkInformation.IPGlobalProperties.GetIPGlobalProperties().GetActiveTcpListeners().Select(e => e.Port).ToHashSet();
+        var port = Enumerable.Range(18022, 200).First(p => !used.Contains(p));
+        static async Task<string> SshBanner(string address, int port)
+        {
+            using var tcp = new TcpClient();
+            await tcp.ConnectAsync(address, port).WaitAsync(TimeSpan.FromSeconds(5));
+            var banner = new byte[4];
+            await tcp.GetStream().ReadExactlyAsync(banner).AsTask().WaitAsync(TimeSpan.FromSeconds(5));
+            return System.Text.Encoding.ASCII.GetString(banner);
+        }
+        try
+        {
+            Assert.Null(lab.Validate());
+            await svc.DeployAsync(lab);
+            Assert.All(await svc.PlanAsync(lab), s => Assert.Equal(LabBlueprintService.Exists, s.Action));
+            await Hv.PowerAsync((await GetAsync(lab.Vms[0].Name)).Id, VmPowerAction.Start);
+            Assert.Equal("SSH-", await UntilAsync(() => SshBanner(LinuxIp, 22), TimeSpan.FromMinutes(5)));
+            Assert.Equal("SSH-", await UntilAsync(() => SshBanner(LinuxRunCmdIp, 22), TimeSpan.FromMinutes(3)));
+
+            await ports.AddAsync(port, LinuxIp, 22, openFirewall: true);
+            Assert.Equal("SSH-", await SshBanner(HostNetwork.Addresses()[0], port));
+        }
+        finally
+        {
+            if ((await ports.GetAllAsync()).FirstOrDefault(f => f.ListenPort == port && f.TargetAddress == LinuxIp) is { } forward) await ports.RemoveAsync(forward);
+            await CleanupAsync(lab.Vms.Select(v => v.Name).ToList(), sw: lab.Switch, nat: $"{lab.Name}-NAT", group: lab.Name);
+        }
+    }
+
     [LiveGuestFact]
     public async Task A_lab_deploys_boots_and_answers_through_powershell_direct()
     {
@@ -351,7 +404,7 @@ public class HyperVLiveLabTests
                 $dns = (Get-DnsClientServerAddress -AddressFamily IPv4 -InterfaceIndex $ip.InterfaceIndex).ServerAddresses -join ','
                 "$env:COMPUTERNAME|$($ip.PrefixLength)|$gw|$dns"
                 """), GuestReady);
-            Assert.Equal($"{InputValidator.ToComputerName(names[0])}|24|{Gateway}|{Gateway}", network, ignoreCase: true);
+            Assert.Equal($"{InputValidator.ToComputerName(names[0])}|24|{Gateway}|{string.Join(",", DefaultDns)}", network, ignoreCase: true);
 
             // Copy-VMFile into the guest, read back through PowerShell Direct
             Directory.CreateDirectory(Folder);

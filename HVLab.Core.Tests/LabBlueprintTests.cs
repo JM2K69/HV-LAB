@@ -36,7 +36,7 @@ public class LabBlueprintTests
         var nat = new FakeNatService();
         var labs = new LabBlueprintService(hv, nat, new VhdxService(new FakePowerShellRunner(_ => "[]")))
         {
-            BaseFolder = () => bases, VmsFolder = () => @"D:\VMs",
+            BaseFolder = () => bases, VmsFolder = () => @"D:\VMs", HostDns = () => ["10.1.1.53"],
         };
         return (labs, hv, nat);
     }
@@ -62,6 +62,167 @@ public class LabBlueprintTests
         Assert.StartsWith(LocalizationService.T(key, "DC01").Split('{')[0][..10], error);
     }
 
+    [Theory]
+    [InlineData("192.168.100.10", "LAB_ErrIpTwice", "DC01", "SRV01", "192.168.100.10")]
+    [InlineData("192.168.100.1", "LAB_ErrIpGateway", "SRV01", "192.168.100.1")]
+    [InlineData("192.168.1.50", "LAB_ErrIpSubnet", "SRV01", "192.168.1.50", "192.168.100.0/24")]
+    [InlineData("192.168.100.255", "LAB_ErrIpSubnet", "SRV01", "192.168.100.255", "192.168.100.0/24")]
+    public void An_address_that_cannot_work_in_the_lab_is_reported(string ip, string key, params string[] args)
+        => Assert.Equal(LocalizationService.T(key, args), LabBlueprint.Parse(Json.Replace("192.168.100.11", ip)).Validate());
+
+    [Fact]
+    public void A_dns_list_that_would_be_ignored_and_a_member_without_a_domain_are_reported()
+    {
+        Assert.Equal($"{LocalizationService.T("Val_Dns")} (SRV01)",
+                     LabBlueprint.Parse(Json.Replace("\"dns\": \"192.168.100.10\"", "\"dns\": \"192.168.100.10/24\"")).Validate());
+        var lab = LabBlueprint.Parse(Json);
+        lab.Domain = null;
+        Assert.Equal(LocalizationService.T("LAB_ErrJoinNoDomain", "SRV01"), lab.Validate());
+    }
+
+    [Fact]
+    public async Task Two_vms_that_would_share_a_computer_name_block_the_deployment()
+    {
+        var (labs, hv, _) = Service(BaseFolder());
+        var lab = LabBlueprint.Parse(Json);
+        (lab.Vms[0].Name, lab.Vms[1].Name) = ("SMADX-EXAMEN-SRV-WEB", "SMADX-EXAMEN-SRV-SQL");
+        Assert.Null(lab.Validate());                                             // the file itself can be saved
+        var steps = (await labs.PlanAsync(lab)).Where(s => s.Kind == "vm").ToList();
+        Assert.Equal([LabBlueprintService.Missing, LabBlueprintService.Missing, LabBlueprintService.Create], steps.Select(s => s.Action));
+        Assert.Equal(LocalizationService.T("LAB_SameComputer", lab.Vms[0].Name, lab.Vms[1].Name, "SMADX-EXAMEN-SR"), steps[0].Detail);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => labs.DeployAsync(lab));
+        Assert.Empty(hv.Calls);
+
+        (lab.Vms[0].Name, lab.Vms[1].Name) = ("SMADX-EXAMEN-VM01", "SMADX-EXAMEN-VM02");   // the names the editor proposes
+        Assert.All((await labs.PlanAsync(lab)).Where(s => s.Kind == "vm"), s => Assert.Equal(LabBlueprintService.Create, s.Action));
+    }
+
+    [Fact]
+    public async Task A_user_name_linux_refuses_blocks_the_deployment()
+    {
+        var (labs, _, _) = Service(BaseFolder());
+        var lab = LabBlueprint.Parse(Json.Replace("\"user\": \"web\"", "\"user\": \"Jean Dupont\""));
+        var web = (await labs.PlanAsync(lab)).Single(s => s.Name == "WEB01");
+        Assert.Equal((LabBlueprintService.Missing, LocalizationService.T("Val_LinuxUser")), (web.Action, web.Detail));
+    }
+
+    // ─── The NAT of the switch ──────────────────────────────────────────────
+
+    private static readonly NatNetwork LabNat = new() { Name = "MY-NAT", InternalIPInterfaceAddressPrefix = "192.168.100.0/24", SwitchName = "LAB-NAT" };
+
+    /// <summary>Plans, then deploys, the lab on an existing switch: the NAT line, and what was created.</summary>
+    private static async Task<(LabStep? Nat, List<string> Created, string SrvAnswer)> OnExistingSwitchAsync(
+        string type, string? hostAddress, NatNetwork? existing = null, string id = "")
+    {
+        var (labs, hv, nat) = Service(BaseFolder());
+        hv.Switches = [new VirtualSwitch { Id = id, Name = "LAB-NAT", SwitchType = type }];
+        if (hostAddress is not null) hv.HostAddresses["vEthernet (LAB-NAT)"] = hostAddress;
+        if (existing is not null) nat.Nats = [existing];
+        var lab = LabBlueprint.Parse(Json.Replace(", \"dns\": \"192.168.100.10\"", ""));
+        var step = (await labs.PlanAsync(lab)).SingleOrDefault(s => s.Kind == "nat");
+        await labs.DeployAsync(lab);
+        Assert.DoesNotContain("internal-switch LAB-NAT", hv.Calls);
+        return (step, nat.Created, hv.CreatedAnswers["SRV01"]!);
+    }
+
+    [Fact]
+    public async Task A_deployment_that_stopped_before_the_nat_creates_it_the_next_time()
+    {
+        var (step, created, _) = await OnExistingSwitchAsync("Internal", hostAddress: null);
+        Assert.Equal((LabBlueprintService.Create, "192.168.100.0/24"), (step!.Action, step.Detail));
+        Assert.Equal(["LAB-AD-NAT LAB-NAT 192.168.100.1/24"], created);
+    }
+
+    [Fact]
+    public async Task The_nat_of_an_existing_switch_is_kept()
+    {
+        var (step, created, _) = await OnExistingSwitchAsync("Internal", "192.168.100.1", LabNat);
+        Assert.Equal(("MY-NAT", LabBlueprintService.Exists), (step!.Name, step.Action));
+        Assert.Empty(created);
+    }
+
+    [Fact]
+    public async Task A_switch_whose_gateway_is_not_the_one_of_the_lab_is_flagged_and_left_alone()
+    {
+        var (step, created, _) = await OnExistingSwitchAsync("Internal", "192.168.100.254", LabNat);
+        Assert.Equal((LabBlueprintService.Warning, LocalizationService.T("LAB_NatOtherAddress", "192.168.100.254", "LAB-NAT", "192.168.100.1")),
+                     (step!.Action, step.Detail));
+        Assert.Empty(created);
+
+        (step, created, _) = await OnExistingSwitchAsync("Internal", "192.168.100.1");   // host only: no NAT behind the gateway
+        Assert.Equal((LabBlueprintService.Warning, LocalizationService.T("LAB_NatNone", "LAB-NAT")), (step!.Action, step.Detail));
+        Assert.Empty(created);
+    }
+
+    [Theory]
+    [InlineData("External", "192.168.100.77", "")]
+    [InlineData("Private", null, "")]
+    [InlineData("Internal", "192.168.100.1", "c08cb7b8-9b3c-408e-8e30-5e16a3aeb444")]   // the Default Switch
+    public async Task The_gateway_of_a_switch_that_hv_lab_does_not_route_is_not_its_business(string type, string? hostAddress, string id)
+    {
+        var (step, created, _) = await OnExistingSwitchAsync(type, hostAddress, id: id);
+        Assert.Null(step);
+        Assert.Empty(created);
+    }
+
+    [Theory]
+    [InlineData("vEthernet (OTHER)", "192.168.100.1", null, "192.168.100.1", "vEthernet (OTHER)")]     // the address is taken
+    [InlineData("vEthernet (OTHER)", "192.168.100.254", "OTHER", "192.168.100.0/24", "OTHER-NAT")]     // the subnet is
+    public async Task A_gateway_already_used_by_another_switch_is_said_before_creating_anything(
+        string card, string address, string? natSwitch, string taken, string owner)
+    {
+        var (labs, hv, nat) = Service(BaseFolder());
+        hv.HostAddresses[card] = address;
+        if (natSwitch is not null)
+            nat.Nats = [new NatNetwork { Name = "OTHER-NAT", InternalIPInterfaceAddressPrefix = "192.168.100.0/24", SwitchName = natSwitch }];
+        var step = (await labs.PlanAsync(LabBlueprint.Parse(Json))).Single(s => s.Kind == "nat");
+        Assert.Equal((LabBlueprintService.Missing, LocalizationService.T("LAB_NatTaken", taken, owner)), (step.Action, step.Detail));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => labs.DeployAsync(LabBlueprint.Parse(Json)));
+        Assert.Empty(hv.Calls);
+    }
+
+    // ─── DNS of the static IPs ──────────────────────────────────────────────
+
+    [Fact]
+    public async Task Behind_the_nat_of_windows_the_dns_is_a_server_that_answers()
+    {
+        foreach (var (address, nat) in new (string?, NatNetwork?)[] { (null, null), ("192.168.100.1", LabNat) })
+        {
+            var (_, _, answer) = await OnExistingSwitchAsync("Internal", address, nat);
+            Assert.Contains("10.1.1.53", answer);                                // the host's, which works on its network
+            Assert.Contains(HostNetwork.PublicDns, answer);                      // then a public one
+        }
+    }
+
+    [Fact]
+    public async Task A_router_gateway_stays_the_dns()
+    {
+        var (_, _, answer) = await OnExistingSwitchAsync("External", "192.168.100.77");
+        Assert.DoesNotContain("10.1.1.53", answer);
+        Assert.DoesNotContain(HostNetwork.PublicDns, answer);
+    }
+
+    [Fact]
+    public void The_dns_of_a_vm_is_its_own_then_the_controller_then_the_default()
+    {
+        var lab = LabBlueprint.Parse(DcJson);
+        string[] fallback = ["9.9.9.9"];
+        Assert.Equal(["192.168.100.10"], lab.DnsOf(lab.Vms[0], fallback));
+        Assert.Equal(fallback, lab.DnsOf(lab.Vms[1], fallback));                 // the controller itself
+        lab.Vms[2].Dns = "1.1.1.1, 8.8.8.8";
+        Assert.Equal(["1.1.1.1", "8.8.8.8"], lab.DnsOf(lab.Vms[2], fallback));
+    }
+
+    [Fact]
+    public async Task An_export_keeps_the_real_gateway_of_the_switch()
+    {
+        var (labs, hv, nat) = Service(BaseFolder());
+        nat.Nats = [LabNat];
+        hv.HostAddresses["vEthernet (LAB-NAT)"] = "192.168.100.254";             // not always .1
+        var lab = await labs.ExportAsync("LAB", [new VirtualMachine { Name = "WEB01", State = "Off", SwitchName = "LAB-NAT" }]);
+        Assert.Equal("192.168.100.254", lab.Nat!.Gateway);
+    }
+
     [Fact]
     public void The_newest_matching_base_is_picked()
     {
@@ -75,11 +236,11 @@ public class LabBlueprintTests
     public async Task The_plan_creates_only_what_is_missing()
     {
         var (labs, hv, _) = Service(BaseFolder());
-        hv.Switches = [new VirtualSwitch { Name = "LAB-NAT", SwitchType = "Internal" }];
+        hv.Switches = [new VirtualSwitch { Name = "LAB-NAT", SwitchType = "External" }];
         hv.Vms = [new VirtualMachine { Id = Guid.NewGuid().ToString(), Name = "DC01", State = "Off", GroupName = "LAB-AD" }];
         var plan = await labs.PlanAsync(LabBlueprint.Parse(Json));
         Assert.Equal(LabBlueprintService.Exists, plan.Single(s => s.Kind == "switch").Action);
-        Assert.DoesNotContain(plan, s => s.Kind == "nat");                      // the switch exists: its NAT is kept as is
+        Assert.DoesNotContain(plan, s => s.Kind == "nat");                      // an external switch: its router is the gateway
         Assert.Equal(LabBlueprintService.Exists, plan.Single(s => s.Name == "DC01").Action);
         Assert.Equal(LabBlueprintService.Create, plan.Single(s => s.Name == "SRV01").Action);
     }
@@ -250,6 +411,7 @@ public class LabBlueprintTests
         var labs = new LabBlueprintService(hv, new FakeNatService(), new VhdxService(new FakePowerShellRunner(_ => "[]")))
         {
             BaseFolder = () => bases, VmsFolder = () => @"D:\VMs",
+            HostDns = () => ["10.1.1.53"],
             GuestPoll = TimeSpan.Zero, GuestSetupTimeout = setup ?? TimeSpan.FromMinutes(1), DirectoryTimeout = TimeSpan.FromMinutes(1),
         };
         return (labs, hv);
@@ -318,7 +480,7 @@ public class LabBlueprintTests
         Assert.True(At("create SRV01") < At("create WEB01"));
         Assert.Contains(hv.Calls, c => c.Contains("-DomainName 'corp.lab.local' -DomainNetbiosName 'CORP'"));
 
-        // The members join the new domain and use the DC as DNS server, the DC itself the NAT gateway
+        // The members join the new domain and use the DC as DNS server, the DC itself the host's
         Assert.Contains("<JoinDomain>corp.lab.local</JoinDomain>", hv.CreatedAnswers["SRV01"]);
         Assert.Contains("192.168.100.10", hv.CreatedAnswers["SRV01"]);
         Assert.DoesNotContain("JoinDomain", hv.CreatedAnswers["DC01"]);

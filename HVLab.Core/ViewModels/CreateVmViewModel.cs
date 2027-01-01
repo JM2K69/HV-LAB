@@ -63,7 +63,7 @@ public partial class CreateVmViewModel : VmCreationViewModelBase
 
     [ObservableProperty] private string linuxUser    = "labadmin";
     [ObservableProperty] private string sshPublicKey = "";
-    /// <summary>Linux: first-boot commands, one per line (cloud-init runcmd).</summary>
+    /// <summary>Linux: the first-boot script, as typed (cloud-init runcmd).</summary>
     [ObservableProperty] private string linuxCommands = "";
     [ObservableProperty, NotifyPropertyChangedFor(nameof(ShowStaticIpFields))] private bool useStaticIp;
     [ObservableProperty] private string ipAddress    = "";

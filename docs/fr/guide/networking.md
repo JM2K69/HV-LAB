@@ -92,6 +92,8 @@ HV-LAB :
 - attribue l'IP passerelle à la carte réseau de l'hôte sur ce commutateur ;
 - crée le réseau NAT du sous-réseau avec `New-NetNat`.
 
+Si l'hôte a déjà une autre adresse sur ce commutateur, HV-LAB demande s'il faut la remplacer. C'est le cas après la suppression d'un NAT : Windows laisse l'ancienne adresse sur la carte. Un sous-réseau déjà couvert par un autre NAT est refusé, et rien n'est modifié.
+
 !!! info "Pas de DHCP"
     Le NAT de Windows ne distribue pas d'adresses. Au choix :
 
@@ -106,9 +108,34 @@ HV-LAB :
     | Adresse IP | `192.168.100.10` |
     | Masque | `255.255.255.0` |
     | Passerelle par défaut | `192.168.100.1`, la passerelle du NAT |
-    | DNS | un contrôleur de domaine du labo, ou un résolveur public |
+    | DNS | un contrôleur de domaine du labo, ou un résolveur public ; pas la passerelle : le NAT de Windows ne répond pas aux requêtes DNS |
 
-Pour supprimer un réseau NAT, utilisez le bouton de suppression sur sa ligne et confirmez.
+Pour supprimer un réseau NAT, utilisez le bouton de suppression sur sa ligne et confirmez. L'hôte garde son adresse sur le commutateur.
+
+## Redirection de ports vers une VM
+
+Une redirection ouvre un service d'une VM depuis l'adresse de ce PC. Par exemple, `http://192.168.1.20:8080` (ce PC) mène au port 80 d'une VM en `192.168.100.10`, derrière un NAT. Elle marche depuis ce PC et depuis les autres PC du réseau.
+
+Dans l'onglet **NAT**, ouvrez **Redirection de ports vers une VM** :
+
+1. Choisissez la **VM**, ou saisissez son **adresse IP**. Donnez-lui une IP fixe : la redirection ne suit pas une adresse qui change.
+2. Saisissez le **port sur ce PC** (par exemple `8080`) et le **port de la VM** (par exemple `80`).
+3. Laissez **Autoriser les autres PC** coché pour ajouter une règle au pare-feu Windows. Décochée, seul ce PC utilise la redirection, sauf si une autre règle ouvre déjà ce port.
+4. Cliquez sur **Ajouter la redirection**.
+
+La liste montre l'adresse à ouvrir et la VM où elle mène. Le bouton de suppression retire la redirection et sa règle de pare-feu. Les redirections restent après un redémarrage de ce PC.
+
+| Service | Port de la VM | Exemple |
+|---|---|---|
+| Site web | `80` ou `443` | `http://<IP de ce PC>:8080` |
+| SSH | `22` | `ssh -p 2222 labadmin@<IP de ce PC>` |
+| Bureau à distance | `3389` | `mstsc /v:<IP de ce PC>:33890` |
+
+!!! warning "La VM devient accessible depuis votre réseau"
+    Tout PC qui atteint celui-ci peut ouvrir le port redirigé. Gardez un mot de passe solide, et supprimez la redirection quand elle ne sert plus.
+
+!!! info "TCP seulement"
+    HV-LAB utilise `netsh interface portproxy` de Windows, qui ne redirige pas l'UDP (DNS, TFTP, VoIP). La VM voit les connexions arriver de l'hôte, pas du PC d'origine. La liste montre aussi les redirections IPv4 créées hors de HV-LAB.
 
 ## NAT avec DHCP (partage de connexion)
 

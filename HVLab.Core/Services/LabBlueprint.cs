@@ -15,7 +15,7 @@ public sealed class LabBlueprint
     public string Name { get; set; } = "";
     /// <summary>Switch of every VM: used when it exists, else created as an internal switch.</summary>
     public string Switch { get; set; } = "";
-    /// <summary>NAT created with the switch (gateway = the host's address on it).</summary>
+    /// <summary>NAT of the switch (gateway = the host's address on it), created when the switch has none.</summary>
     public LabNat? Nat { get; set; }
     /// <summary>Administrator (Windows) or user (Linux) password of every VM, also used to join the domain.</summary>
     public string Password { get; set; } = "";
@@ -54,8 +54,10 @@ public sealed class LabBlueprint
             if (string.IsNullOrWhiteSpace(vm.Base)) return T("LAB_ErrBase", vm.Name);
             if (vm.Ip is { Length: > 0 } ip && InputValidator.ParseIpv4(ip) is null) return T("LAB_ErrIp", vm.Name);
             if (vm.Ip is { Length: > 0 } && Gateway is null) return T("LAB_ErrGateway", vm.Name);
+            if (InputValidator.ParseDnsServers(vm.Dns) is null) return $"{T("Val_Dns")} ({vm.Name})";
             if (InputValidator.CheckLinuxCommands(vm.Commands) is { } cmd) return $"{T(cmd)} ({vm.Name})";
         }
+        if (CheckAddresses() is { } address) return address;
         if (Vms.Count(v => v.DomainController) > 1) return T("LAB_ErrTwoDc");
         if (DomainController is { } dc)
         {
@@ -64,8 +66,24 @@ public sealed class LabBlueprint
             if (dc.Join) return T("LAB_ErrDcJoin", dc.Name);
             if (requirePassword && !IsComplex(Password)) return T("LAB_ErrDcPassword");
         }
+        if (Domain is null && Vms.FirstOrDefault(v => v.Join) is { } member) return T("LAB_ErrJoinNoDomain", member.Name);
         var duplicate = Vms.GroupBy(v => v.Name, StringComparer.OrdinalIgnoreCase).FirstOrDefault(g => g.Count() > 1);
         return duplicate is null ? null : T("LAB_ErrDuplicate", duplicate.Key);
+    }
+
+    /// <summary>The static IPs against the lab network: inside it, not the gateway, each one used once.</summary>
+    private string? CheckAddresses()
+    {
+        var used = new Dictionary<uint, string>();
+        foreach (var vm in Vms)
+        {
+            if (vm.Ip is not { Length: > 0 } text || InputValidator.ParseIpv4(text) is not { } ip) continue;
+            if (ip == InputValidator.ParseIpv4(Gateway)) return T("LAB_ErrIpGateway", vm.Name, text);
+            if (InputValidator.CheckStaticIpPlan(text, PrefixLength, Gateway, 1) is not null)
+                return T("LAB_ErrIpSubnet", vm.Name, text, NatService.NetworkPrefix(Gateway!, PrefixLength));
+            if (!used.TryAdd(ip, vm.Name)) return T("LAB_ErrIpTwice", used[ip], vm.Name, text);
+        }
+        return null;
     }
 
     /// <summary>
@@ -86,12 +104,12 @@ public sealed class LabBlueprint
 
     /// <summary>
     /// DNS servers of a VM: its own, else the domain controller for the other VMs of a lab that has one (they find the
-    /// domain), else the NAT gateway.
+    /// domain), else <paramref name="fallback"/>.
     /// </summary>
-    public string? DnsOf(LabVm vm)
-        => vm.Dns is { Length: > 0 } dns ? dns
-         : DomainController is { Ip: { Length: > 0 } dcIp } dc && dc != vm ? dcIp
-         : Gateway;
+    public IReadOnlyList<string> DnsOf(LabVm vm, IReadOnlyList<string> fallback)
+        => InputValidator.ParseDnsServers(vm.Dns) is { Count: > 0 } own ? own
+         : DomainController is { Ip: { Length: > 0 } dcIp } dc && dc != vm ? [dcIp]
+         : fallback;
 }
 
 public sealed class LabNat
@@ -117,7 +135,7 @@ public sealed class LabVm
     public int Cpu { get; set; } = 2;
     /// <summary>Static IPv4 on the lab NAT; empty for DHCP.</summary>
     public string? Ip { get; set; }
-    /// <summary>DNS servers, comma-separated (the domain controller for its members); default: the NAT gateway.</summary>
+    /// <summary>DNS servers, comma-separated; default: the lab's domain controller, else a resolver that answers through the lab's gateway.</summary>
     public string? Dns { get; set; }
     /// <summary>Windows: join the lab domain during setup.</summary>
     public bool Join { get; set; }
@@ -130,7 +148,7 @@ public sealed class LabVm
     public string? User { get; set; }
     /// <summary>Free tags written into the VM notes (the VM list filters and searches them).</summary>
     public List<string>? Tags { get; set; }
-    /// <summary>Linux: shell commands run once as root at the end of the first boot (cloud-init runcmd).</summary>
+    /// <summary>Linux: lines of the sh script run once as root at the end of the first boot (cloud-init runcmd).</summary>
     public List<string>? Commands { get; set; }
 }
 
@@ -142,13 +160,16 @@ public sealed class LabBlueprintService(IHyperVService hv, INatService nat, IVhd
 {
     /// <summary>
     /// Plan actions. <see cref="Conflict"/>: a VM of that name is already on the host, outside the lab (not in its
-    /// group); deploying would take it as it is, so the user is asked first.
+    /// group); deploying would take it as it is, so the user is asked first. <see cref="Warning"/>: nothing is created or
+    /// blocked, but the lab may not work as expected (an existing switch without the NAT the lab describes).
     /// </summary>
-    public const string Create = "create", Exists = "exists", Missing = "missing", Conflict = "conflict";
+    public const string Create = "create", Exists = "exists", Missing = "missing", Conflict = "conflict", Warning = "warning";
 
     /// <summary>Folders of the base images and of the new VMs (the Settings ones; set by the tests).</summary>
     public Func<string> BaseFolder { get; init; } = () => AppSettings.Current.BaseImagesFolder;
     public Func<string> VmsFolder  { get; init; } = () => AppSettings.Current.VmsFolder;
+    /// <summary>DNS servers of this PC (set by the tests).</summary>
+    public Func<IReadOnlyList<string>> HostDns { get; init; } = HostNetwork.DnsServers;
 
     /// <summary>The newest base whose OS identifier matches <paramref name="pattern"/> (wildcards *, case-insensitive).</summary>
     public static BaseVhdx? PickBase(IEnumerable<BaseVhdx> bases, string pattern)
@@ -164,10 +185,9 @@ public sealed class LabBlueprintService(IHyperVService hv, INatService nat, IVhd
         var steps    = new List<LabStep>();
         var dc       = lab.DomainController;
 
-        var switchExists = switches.Any(s => s.Name.Equals(lab.Switch, StringComparison.OrdinalIgnoreCase));
-        steps.Add(new("switch", lab.Switch, switchExists ? Exists : Create, switchExists ? "" : T("LAB_InternalSwitch")));
-        if (lab.Nat is { } n && !switchExists)
-            steps.Add(new("nat", $"{lab.Name}-NAT", Create, NatService.NetworkPrefix(n.Gateway, n.PrefixLength)));
+        var labSwitch = switches.FirstOrDefault(s => s.Name.Equals(lab.Switch, StringComparison.OrdinalIgnoreCase));
+        steps.Add(new("switch", lab.Switch, labSwitch is null ? Create : Exists, labSwitch is null ? T("LAB_InternalSwitch") : ""));
+        if (lab.Nat is { } n && await PlanNatAsync(lab, n, labSwitch) is { } natStep) steps.Add(natStep);
         foreach (var vm in lab.Vms)
         {
             var existing = vms.FirstOrDefault(v => v.Name.Equals(vm.Name, StringComparison.OrdinalIgnoreCase));
@@ -182,6 +202,11 @@ public sealed class LabBlueprintService(IHyperVService hv, INatService nat, IVhd
                 steps.Add(new("vm", vm.Name, Missing, T("LAB_NoBase", vm.Base)));
             else if (vm == dc && !IsServer(b))
                 steps.Add(new("vm", vm.Name, Missing, T("LAB_DcNeedsServer", vm.Name)));
+            else if (b.IsLinux && vm.User is not null && InputValidator.CheckLinuxUser(vm.User) is { } user)
+                steps.Add(new("vm", vm.Name, Missing, T(user)));
+            // Two machines of one network under the same name: the second to join the domain takes the account of the first
+            else if (lab.Vms.FirstOrDefault(v => v != vm && SameComputer(v, vm)) is { } twin)
+                steps.Add(new("vm", vm.Name, Missing, T("LAB_SameComputer", vm.Name, twin.Name, InputValidator.ToComputerName(vm.Name))));
             // The disk of a VM deleted without its files: Hyper-V would refuse to create it again
             else if (DiskOf(vm.Name) is var disk && File.Exists(disk))
                 steps.Add(new("vm", vm.Name, Missing, T("LAB_DiskTaken", disk)));
@@ -192,6 +217,51 @@ public sealed class LabBlueprintService(IHyperVService hv, INatService nat, IVhd
                 steps.Add(new("domain", d.Name, exists ? Exists : Create, T(exists ? "LAB_DcChecked" : "LAB_DcPromote", vm.Name)));
         }
         return steps;
+    }
+
+    private static bool SameComputer(LabVm a, LabVm b)
+        => InputValidator.ToComputerName(a.Name).Equals(InputValidator.ToComputerName(b.Name), StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// The NAT line of a plan. A new switch gets its NAT, and so does an internal switch where the host has no address
+    /// yet (a deployment that stopped between the two). Any other switch is left as it is, with a warning when the
+    /// gateway of the lab is not a NAT of this PC; null when that gateway is another machine's business (external or
+    /// private switch, connection sharing).
+    /// </summary>
+    private async Task<LabStep?> PlanNatAsync(LabBlueprint lab, LabNat n, VirtualSwitch? existing)
+    {
+        if (existing is not null && (existing.SwitchType != "Internal" || existing.IsDefaultSwitch)) return null;
+        var prefix = NatService.NetworkPrefix(n.Gateway, n.PrefixLength);
+        var name   = $"{lab.Name}-NAT";
+        var hosts  = await hv.GetHostAddressesAsync();
+        var nats   = await nat.GetNatNetworksAsync();
+        var card   = NatService.HostCard(lab.Switch);
+        if (existing is not null && hosts.TryGetValue(card, out var address))
+        {
+            if (address == TopologyBuilder.IcsHostAddress && address == n.Gateway) return null;
+            var current = nats.FirstOrDefault(x => x.SwitchName.Equals(lab.Switch, StringComparison.OrdinalIgnoreCase));
+            return address != n.Gateway ? new("nat", current?.Name ?? name, Warning, T("LAB_NatOtherAddress", address, lab.Switch, n.Gateway))
+                 : current is null      ? new("nat", name, Warning, T("LAB_NatNone", lab.Switch))
+                 :                        new("nat", current.Name, Exists, current.InternalIPInterfaceAddressPrefix);
+        }
+        // Windows refuses an address or a NAT subnet twice: said before anything is created
+        if (hosts.FirstOrDefault(h => h.Value == n.Gateway).Key is { } owner) return new("nat", name, Missing, T("LAB_NatTaken", n.Gateway, owner));
+        return nats.FirstOrDefault(x => x.InternalIPInterfaceAddressPrefix == prefix && x.SwitchName.Length > 0) is { } other
+            ? new("nat", name, Missing, T("LAB_NatTaken", prefix, other.Name))
+            : new("nat", name, Create, prefix);
+    }
+
+    /// <summary>
+    /// DNS servers of the static IPs that name none. The NAT of Windows answers no DNS query, unlike a router or
+    /// connection sharing: behind it, the servers of this PC, then a public one (a laptop changes network).
+    /// </summary>
+    private async Task<IReadOnlyList<string>> DefaultDnsAsync(LabBlueprint lab, bool newNat)
+    {
+        if (lab.Gateway is not { } gateway) return [];
+        var hosts = await hv.GetHostAddressesAsync();
+        return newNat || (gateway != TopologyBuilder.IcsHostAddress && hosts.ContainsValue(gateway))
+            ? HostDns().Take(2).Append(HostNetwork.PublicDns).Distinct().ToList()
+            : [gateway];
     }
 
     private static bool IsServer(BaseVhdx b) => !b.IsLinux && b.OsIdentifier.Contains("Server", StringComparison.OrdinalIgnoreCase);
@@ -214,12 +284,14 @@ public sealed class LabBlueprintService(IHyperVService hv, INatService nat, IVhd
         {
             progress?.Report(T("LAB_CreatingSwitch", lab.Switch));
             await hv.CreateInternalSwitchAsync(lab.Switch);
-            if (lab.Nat is { } n)
-            {
-                progress?.Report(T("LAB_CreatingNat", n.Gateway));
-                await nat.CreateNatNetworkAsync(lab.Switch, $"{lab.Name}-NAT", n.Gateway, n.PrefixLength);
-            }
         }
+        var newNat = plan.Any(s => s.Kind == "nat" && s.Action == Create);
+        if (newNat && lab.Nat is { } n)
+        {
+            progress?.Report(T("LAB_CreatingNat", n.Gateway));
+            await nat.CreateNatNetworkAsync(lab.Switch, $"{lab.Name}-NAT", n.Gateway, n.PrefixLength);
+        }
+        var dns = await DefaultDnsAsync(lab, newNat);
 
         var toCreate = lab.Vms.Where(v => plan.Any(s => s.Kind == "vm" && s.Name == v.Name && s.Action == Create)).ToList();
         var created = new List<string>();
@@ -228,10 +300,10 @@ public sealed class LabBlueprintService(IHyperVService hv, INatService nat, IVhd
             if (lab.DomainController is { } dc && lab.Domain is { } domain)
             {
                 var newDc = toCreate.Remove(dc);
-                if (newDc) { await CreateVmAsync(lab, dc, bases, progress, ct); created.Add(dc.Name); }
+                if (newDc) { await CreateVmAsync(lab, dc, bases, dns, progress, ct); created.Add(dc.Name); }
                 if (newDc || toCreate.Any(v => v.Join)) await EnsureDomainControllerAsync(lab, dc, domain, progress, ct);
             }
-            foreach (var vm in toCreate) { await CreateVmAsync(lab, vm, bases, progress, ct); created.Add(vm.Name); }
+            foreach (var vm in toCreate) { await CreateVmAsync(lab, vm, bases, dns, progress, ct); created.Add(vm.Name); }
         }
         catch (Exception) when (created.Count > 0)
         {
@@ -245,13 +317,13 @@ public sealed class LabBlueprintService(IHyperVService hv, INatService nat, IVhd
         await hv.AddToGroupAsync(lab.Name, lab.Vms.Select(v => v.Name).ToList());
     }
 
-    private async Task CreateVmAsync(LabBlueprint lab, LabVm vm, IReadOnlyList<BaseVhdx> bases, IProgress<string>? progress, CancellationToken ct)
+    private async Task CreateVmAsync(LabBlueprint lab, LabVm vm, IReadOnlyList<BaseVhdx> bases, IReadOnlyList<string> defaultDns,
+                                     IProgress<string>? progress, CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();
         progress?.Report(T("LAB_CreatingVm", vm.Name));
         var b = PickBase(bases, vm.Base)!;
-        var ip = vm.Ip is { Length: > 0 } ? new StaticIpConfig(vm.Ip, lab.PrefixLength, lab.Gateway!,
-                                                 InputValidator.ParseDnsServers(lab.DnsOf(vm)) ?? []) : null;
+        var ip = vm.Ip is { Length: > 0 } ? new StaticIpConfig(vm.Ip, lab.PrefixLength, lab.Gateway!, lab.DnsOf(vm, defaultDns)) : null;
         if (b.IsLinux)
         {
             var user = vm.User ?? "labadmin";
@@ -387,13 +459,14 @@ public sealed class LabBlueprintService(IHyperVService hv, INatService nat, IVhd
             => bases.FirstOrDefault(b => users.TryGetValue(b.FilePath, out var list) && list.Contains(v.Name)) is { } b
                ? (b.OsIdentifier.Length > 0 ? b.OsIdentifier : b.Name) + "*" : "";
         var gateway = (await nat.GetNatNetworksAsync()).FirstOrDefault(n => n.SwitchName == vms[0].SwitchName);
+        var hosts = await hv.GetHostAddressesAsync();
         return new LabBlueprint
         {
             Name = name,
             Switch = vms[0].SwitchName,
             Nat = gateway is null ? null : new LabNat
             {
-                Gateway = HostGateway(gateway.InternalIPInterfaceAddressPrefix),
+                Gateway = hosts.GetValueOrDefault(NatService.HostCard(gateway.SwitchName)) ?? HostGateway(gateway.InternalIPInterfaceAddressPrefix),
                 PrefixLength = int.TryParse(gateway.InternalIPInterfaceAddressPrefix.Split('/').LastOrDefault(), out var p) ? p : 24,
             },
             Vms = vms.Select(v => new LabVm

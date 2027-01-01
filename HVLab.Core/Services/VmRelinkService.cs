@@ -282,6 +282,7 @@ public sealed class VmRelinkService(IPowerShellRunner ps) : IVmRelinkService
         var script = $$"""
             Import-Module Hyper-V -ErrorAction Stop
             {{ClassifyFunction}}
+            {{HyperVService.GroupFunctions}}
             $report  = Compare-VM -Path '{{Esc(configPath)}}' -Register -ErrorAction Stop
             $created = @()   # groups recreated here: removed again if the import fails
             $merge   = @()   # recreated groups to fold into a group of the same name this host already has
@@ -336,8 +337,7 @@ public sealed class VmRelinkService(IPowerShellRunner ps) : IVmRelinkService
                 if ($from.Count -and $to.Count) {
                     Remove-VMGroupMember -VMGroup $from[0] -VM $vm -ErrorAction Stop
                     Add-VMGroupMember -VMGroup $to[0] -VM $vm -ErrorAction Stop
-                    $from = @(Get-VMGroup | Where-Object { $_.InstanceId -eq $m.From })
-                    if (-not @($from[0].VMMembers).Count) { Remove-VMGroup -VMGroup $from[0] -Force }
+                    Remove-GroupIfEmpty $from[0]
                 }
             }
             Write-Output "##NAME|$($vm.Name)"

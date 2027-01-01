@@ -22,6 +22,7 @@ public static class ServiceCollectionExtensions
         services.AddSingleton<INetworkService>(sp => sp.GetRequiredService<IHyperVService>());
         services.AddSingleton<IVhdxService, VhdxService>();
         services.AddSingleton<INatService, NatService>();
+        services.AddSingleton<IPortForwardService, PortForwardService>();
         services.AddSingleton<AppStartupCache>();
         services.AddSingleton<LabBlueprintService>();
         services.AddSingleton<IUpdateService>(_ => new UpdateService(UpdateService.CreateHttpClient()));

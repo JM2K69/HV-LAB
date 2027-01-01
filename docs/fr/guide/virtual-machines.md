@@ -159,7 +159,8 @@ Les **groupes** sont des groupes de VM Hyper-V :
 
 - la liste **Groupe** en haut de la page filtre les VM par groupe ;
 - une série créée en lot devient un groupe nommé d'après son préfixe (option de [Créer une VM](create-vm.md#identite) et de Quick VM) ;
-- un [lab déployé](labs.md) devient un groupe nommé d'après le lab.
+- un [lab déployé](labs.md) devient un groupe nommé d'après le lab ;
+- un groupe est supprimé avec sa dernière VM, qu'elle soit supprimée ou retirée du groupe.
 
 Les **étiquettes** sont libres (`web`, `prod`, `client-x`…), et une VM peut en avoir plusieurs :
 

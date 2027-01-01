@@ -92,6 +92,8 @@ HV-LAB then:
 - assigns the gateway IP to the host's network adapter on that switch;
 - creates the NAT network for the subnet with `New-NetNat`.
 
+If the host already has another address on that switch, HV-LAB asks whether to replace it. This happens after a NAT was deleted: Windows leaves the old address on the card. A subnet that another NAT already covers is refused, and nothing is changed.
+
 !!! info "No DHCP"
     Windows NAT does not hand out addresses. Either:
 
@@ -106,9 +108,34 @@ HV-LAB then:
     | IP address | `192.168.100.10` |
     | Subnet mask | `255.255.255.0` |
     | Default gateway | `192.168.100.1`, the NAT gateway |
-    | DNS | a lab domain controller, or a public resolver |
+    | DNS | a lab domain controller, or a public resolver; not the gateway: Windows NAT does not answer DNS queries |
 
-To delete a NAT network, use the delete button on its row and confirm.
+To delete a NAT network, use the delete button on its row and confirm. The host keeps its address on the switch.
+
+## Port redirection to a VM
+
+A redirection opens a service of a VM from the address of this PC. For example, `http://192.168.1.20:8080` (this PC) leads to port 80 of a VM at `192.168.100.10`, behind a NAT. It works from this PC and from the other PCs of the network.
+
+In the **NAT** tab, open **Port redirection to a VM**:
+
+1. Choose the **VM**, or enter its **IP address**. Give it a static IP: the redirection does not follow an address that changes.
+2. Enter the **port on this PC** (for example `8080`) and the **port of the VM** (for example `80`).
+3. Leave **Let the other PCs in** checked to add a Windows Firewall rule. Unchecked, only this PC uses the redirection, unless another rule already opens that port.
+4. Click **Add the redirection**.
+
+The list shows the address to open and the VM it leads to. The delete button removes the redirection and its firewall rule. Redirections stay after this PC restarts.
+
+| Service | Port of the VM | Example |
+|---|---|---|
+| Website | `80` or `443` | `http://<IP of this PC>:8080` |
+| SSH | `22` | `ssh -p 2222 labadmin@<IP of this PC>` |
+| Remote Desktop | `3389` | `mstsc /v:<IP of this PC>:33890` |
+
+!!! warning "The VM can then be reached from your network"
+    Any PC that reaches this one can open the redirected port. Keep a strong password, and delete the redirection when you no longer need it.
+
+!!! info "TCP only"
+    HV-LAB uses `netsh interface portproxy` of Windows, which does not redirect UDP (DNS, TFTP, VoIP). The VM sees the connections come from the host, not from the original PC. The list also shows the IPv4 redirections created outside HV-LAB.
 
 ## NAT with DHCP (connection sharing)
 

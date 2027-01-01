@@ -6,7 +6,8 @@ using HVLab.Services;
 
 namespace HVLab.ViewModels;
 
-public partial class VirtualSwitchesViewModel(INetworkService hvService, INatService natService, IDialogService dialogs)
+public partial class VirtualSwitchesViewModel(INetworkService hvService, INatService natService, IDialogService dialogs,
+                                              IPortForwardService portForwards)
     : PageViewModelBase
 {
     private readonly INetworkService _hvService = hvService;
@@ -70,7 +71,8 @@ public partial class VirtualSwitchesViewModel(INetworkService hvService, INatSer
             var adapterTask = _hvService.GetNetworkAdaptersAsync();
             var vmNicTask   = _hvService.GetVmNetworkAdaptersAsync();
             var hostTask    = _hvService.GetHostAddressesAsync();
-            await Task.WhenAll(swTask, natTask, adapterTask, vmNicTask, hostTask);
+            var forwardTask = portForwards.GetAllAsync();   // the registry
+            await Task.WhenAll(swTask, natTask, adapterTask, vmNicTask, hostTask, forwardTask);
 
             var switches = swTask.Result;
             VirtualSwitches.Clear();
@@ -95,6 +97,8 @@ public partial class VirtualSwitchesViewModel(INetworkService hvService, INatSer
 
             Topology.Clear();
             foreach (var t in TopologyBuilder.Build(switches, nats, vmNicTask.Result, hostTask.Result)) Topology.Add(t);
+
+            ShowForwards(forwardTask.Result, vmNicTask.Result);
 
             Status = string.Format(LocalizationService.Instance["SW_Summary"], switches.Count, nats.Count);
             MarkLoaded();
@@ -234,18 +238,31 @@ public partial class VirtualSwitchesViewModel(INetworkService hvService, INatSer
     {
         if (string.IsNullOrWhiteSpace(NewNatName) || string.IsNullOrWhiteSpace(SelectedNatSwitch))
         { ShowActionError(LocalizationService.Instance["SW_ErrNoNat"]); return; }
-        if (NatService.NormalizeGateway(NatGatewayIP, NatPrefixLength) is null)
+        if (NatService.NormalizeGateway(NatGatewayIP, NatPrefixLength) is not { } gateway)
         { ShowActionError(LocalizationService.Instance["SW_ErrInvalidGateway"]); return; }
+        if (VirtualSwitches.Any(s => s.Name == SelectedNatSwitch && s.IsDefaultSwitch)) { ShowActionError(T("SW_ErrDefaultSwitch")); return; }
+        if (NatNetworks.FirstOrDefault(n => n.SwitchName == SelectedNatSwitch) is { } onSwitch)
+        { ShowActionError(T("ICS_ErrNatOnSwitch", onSwitch.Name)); return; }
+        ClearActionError();
         IsLoading = true;
-        Status = string.Format(LocalizationService.Instance["SW_CreatingNat"], NewNatName);
         try
         {
-            await _natService.CreateNatNetworkAsync(SelectedNatSwitch, NewNatName, NatGatewayIP, NatPrefixLength);
+            // Another address of the host there (a deleted NAT leaves its own): the gateway needs its place
+            var found = (await _hvService.GetHostAddressesAsync()).GetValueOrDefault(NatService.HostCard(SelectedNatSwitch));
+            if (found == TopologyBuilder.IcsHostAddress && (await _hvService.GetIcsStatusAsync())?.SwitchName == SelectedNatSwitch)
+            { ShowActionError(T("SW_ErrIcsOnSwitch")); return; }
+            var replace = found is not null && found != gateway;
+            if (replace && !await _dialogs.ConfirmAsync(T("SW_NatAddressTitle"), T("SW_NatAddressText", found, SelectedNatSwitch, gateway),
+                                                        T("SW_NatAddressReplace"))) return;
+
+            Status = string.Format(LocalizationService.Instance["SW_CreatingNat"], NewNatName);
+            await _natService.CreateNatNetworkAsync(SelectedNatSwitch, NewNatName, gateway, NatPrefixLength, replace);
             NewNatName = "";
             Status = LocalizationService.Instance["SW_CreatedNat"];
             await RefreshAsync();
         }
-        catch (Exception ex) { Status = string.Empty; ShowActionError(ex); IsLoading = false; }
+        catch (Exception ex) { Status = string.Empty; ShowActionError(ex); }
+        finally { IsLoading = false; }
     }
 
     // ─── Topology view ──────────────────────────────────────────────────────
@@ -358,6 +375,71 @@ public partial class VirtualSwitchesViewModel(INetworkService hvService, INatSer
             await RefreshAsync();
         }
         catch (Exception ex) { Status = string.Empty; ShowActionError(ex); IsLoading = false; }
+    }
+
+    // ─── Port redirections: this PC's address and a port → a VM of a lab ─────
+
+    public ObservableCollection<PortForwardRow> PortForwards { get; } = [];
+    public bool HasPortForwards => PortForwards.Count > 0;
+    /// <summary>The VMs whose address is known; another address can be typed.</summary>
+    public ObservableCollection<ForwardTarget> ForwardTargets { get; } = [];
+    [ObservableProperty] private ForwardTarget? selectedForwardTarget;
+    [ObservableProperty] private string forwardAddress = "";
+    [ObservableProperty] private double forwardTargetPort = 80;
+    [ObservableProperty] private double forwardListenPort = 8080;
+    /// <summary>The other PCs can use it: an inbound firewall rule for the port.</summary>
+    [ObservableProperty] private bool   forwardOpenFirewall = true;
+    /// <summary>The addresses the other PCs reach this one on (set by the tests).</summary>
+    public Func<IReadOnlyList<string>> HostAddresses { get; init; } = HostNetwork.Addresses;
+
+    partial void OnSelectedForwardTargetChanged(ForwardTarget? value) { if (value is not null) ForwardAddress = value.IpAddress; }
+
+    private void ShowForwards(IReadOnlyList<PortForward> forwards, IReadOnlyList<VmNetworkAdapter> adapters)
+    {
+        var vms = adapters.Where(a => InputValidator.ParseIpv4(a.IpAddress) is not null)
+                          .Select(a => new ForwardTarget(a.VmName, a.IpAddress)).Distinct().OrderBy(t => t.VmName).ToList();
+        var selected = SelectedForwardTarget;
+        ForwardTargets.Clear();
+        foreach (var t in vms) ForwardTargets.Add(t);
+        SelectedForwardTarget = vms.Contains(selected!) ? selected : null;
+
+        var mine = HostAddresses().FirstOrDefault() ?? "localhost";
+        PortForwards.Clear();
+        foreach (var f in forwards)
+            PortForwards.Add(new(f, $"{(f.ListensEverywhere ? mine : f.ListenAddress)}:{f.ListenPort}",
+                $"{f.TargetAddress}:{f.TargetPort}{(vms.FirstOrDefault(v => v.IpAddress == f.TargetAddress) is { } vm ? $" ({vm.VmName})" : "")}"));
+        OnPropertyChanged(nameof(HasPortForwards));
+    }
+
+    [RelayCommand]
+    public Task AddPortForwardAsync()
+    {
+        var (listen, target) = (Port(ForwardListenPort), Port(ForwardTargetPort));
+        return RunForwardAsync(T("PF_Adding", listen), () => portForwards.AddAsync(listen, ForwardAddress.Trim(), target, ForwardOpenFirewall),
+                               T("PF_Added", listen));
+        static int Port(double value) => double.IsNaN(value) ? 0 : (int)value;   // an emptied number box
+    }
+
+    [RelayCommand]
+    public async Task RemovePortForwardAsync(PortForwardRow row)
+    {
+        if (!await _dialogs.ConfirmAsync(T("PF_DeleteTitle"), T("PF_DeleteText", row.Address, row.Target), T("Btn_Delete"))) return;
+        await RunForwardAsync(T("PF_Removing", row.Forward.ListenPort), () => portForwards.RemoveAsync(row.Forward), T("PF_Removed", row.Forward.ListenPort));
+    }
+
+    private async Task RunForwardAsync(string status, Func<Task> change, string done)
+    {
+        ClearActionError();
+        IsLoading = true;
+        Status = status;
+        try
+        {
+            await change();
+            await RefreshAsync();
+            Status = done;
+        }
+        catch (Exception ex) { Status = string.Empty; ShowActionError(ex); }
+        finally { IsLoading = false; }
     }
 
     private static string T(string key, params object?[] args) => LocalizationService.T(key, args);

@@ -90,7 +90,7 @@ Dans **Créer une VM**, choisissez la base Linux. La section **Fichier de répon
 | Langue | Donne la disposition du clavier en console : `fr`, `us`, `gb`, `de`, `es` ou `it`. |
 | Fuseau horaire | Converti en nom Linux, par exemple `Romance Standard Time` → `Europe/Paris`. |
 | Adresse IP fixe | Désactivée par défaut : le clone utilise le DHCP. Activée, elle demande l'adresse de la 1re VM, le préfixe, la passerelle et les serveurs DNS. |
-| Commandes au premier démarrage | Facultatives, une par ligne, par exemple `dnf -y install nginx`. Exécutées une fois, en root, à la fin du premier démarrage (`runcmd` de cloud-init). Une ligne qui commence par `#` est ignorée. |
+| Commandes au premier démarrage | Facultatives, par exemple `dnf -y install nginx`. Le texte est un script `sh` exécuté une fois, en root, à la fin du premier démarrage (`runcmd` de cloud-init). Il est gardé tel que vous l'écrivez : indentation, blocs `if` et heredocs compris. Pour du `bash`, écrivez votre script dans un fichier avec un heredoc, puis lancez `bash fichier`. |
 
 !!! warning "Pas de secret dans les commandes"
     Les commandes sont écrites en clair sur le disque `CIDATA`, qui reste attaché au clone. N'y mettez pas de mot de passe.

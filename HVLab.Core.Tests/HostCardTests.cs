@@ -58,7 +58,7 @@ public class HostCardTests
             HostCards = [Card("LAN", 0), Card("LAN-VLAN100", 100, dhcp: false)],
         };
         var dialogs = new FakeDialogService();
-        return (new VirtualSwitchesViewModel(hv, new FakeNatService(), dialogs), hv, dialogs);
+        return (new VirtualSwitchesViewModel(hv, new FakeNatService(), dialogs, new FakePortForwardService()), hv, dialogs);
     }
 
     [Fact]

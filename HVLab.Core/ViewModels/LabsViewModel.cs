@@ -29,7 +29,7 @@ public sealed partial class LabVmRow : ObservableObject
     [ObservableProperty] private string user = "labadmin";
     /// <summary>Comma-separated, as typed; the blueprint keeps a clean list.</summary>
     [ObservableProperty] private string tags = "";
-    /// <summary>Linux: first-boot commands, one per line.</summary>
+    /// <summary>Linux: the first-boot script, as typed.</summary>
     [ObservableProperty] private string commands = "";
 
     /// <summary>Linux base (cloud-init: a sudo user) or Windows (unattend: can join the domain).</summary>
@@ -159,8 +159,9 @@ public partial class LabsViewModel(LabBlueprintService labs, IHyperVService hv, 
 
     private void Row_PropertyChanged(object? sender, PropertyChangedEventArgs e)
     {
-        // A controller creates the lab domain: its card opens, with its name to check
-        if (e.PropertyName == nameof(LabVmRow.DomainController) && sender is LabVmRow { DomainController: true } && !UseDomain)
+        // A controller creates the lab domain, a member joins it: its card opens, with its name to check
+        if ((e.PropertyName == nameof(LabVmRow.DomainController) && sender is LabVmRow { DomainController: true }
+             || e.PropertyName == nameof(LabVmRow.Join) && sender is LabVmRow { Join: true, IsWindows: true }) && !UseDomain)
             UseDomain = true;
         Touch();
     }
@@ -263,9 +264,9 @@ public partial class LabsViewModel(LabBlueprintService labs, IHyperVService hv, 
         Password = lab.Password;
         Language = lab.Language;
         TimeZone = lab.TimeZone;
-        // A file with a controller but no domain (written by hand, or before controllers existed) opens with the
-        // domain card on, on its default name, instead of an error at the first save
-        UseDomain = lab.Domain is not null || lab.Vms.Any(v => v.DomainController);
+        // A file with a controller or a member but no domain (written by hand, or before controllers existed) opens
+        // with the domain card on, on its default name, instead of an error at the first save
+        UseDomain = lab.Domain is not null || lab.Vms.Any(v => v.DomainController || v.Join);
         DomainName = lab.Domain?.Name ?? "lab.local";
         DomainUser = lab.Domain?.User ?? "Administrator";
         DomainOu = lab.Domain?.Ou ?? "";
@@ -475,17 +476,20 @@ public partial class LabsViewModel(LabBlueprintService labs, IHyperVService hv, 
             var taken   = string.Join(", ", steps.Where(s => s.Action == LabBlueprintService.Conflict).Select(s => s.Name));
             var created = steps.Count(s => s.Action == LabBlueprintService.Create);
             if (created == 0 && taken.Length == 0) { SuccessMessage = T("LAB_NothingToDo", lab.Name); return; }
+            // What does not block but may surprise (the NAT of an existing switch), said before the user agrees
+            var toCreate = string.Join("\n\n", steps.Where(s => s.Action == LabBlueprintService.Warning).Select(s => s.Detail)
+                                                    .Prepend(T("LABS_DeployText", created)));
             if (taken.Length > 0)
             {
                 // VMs of the same name outside the lab: taken as they are only once the user agreed
-                var text = T("LABS_TakenText", taken, lab.Name) + (created > 0 ? "\n\n" + T("LABS_DeployText", created) : "");
+                var text = T("LABS_TakenText", taken, lab.Name) + (created > 0 ? "\n\n" + toCreate : "");
                 if (!await dialogs.ConfirmAsync(T("LABS_TakenTitle"), text, T("LABS_TakenUse")))
                 {
                     ShowActionError(T("LABS_TakenCancelled", taken));
                     return;
                 }
             }
-            else if (!await dialogs.ConfirmAsync(T("LAB_DeployTitle", lab.Name), T("LABS_DeployText", created), T("LAB_Deploy"))) return;
+            else if (!await dialogs.ConfirmAsync(T("LAB_DeployTitle", lab.Name), toCreate, T("LAB_Deploy"))) return;
             await labs.DeployAsync(lab, new Progress<string>(line => Status = line));
             Status = T("St_Ready");
             SuccessMessage = T("LAB_Deployed", lab.Name);

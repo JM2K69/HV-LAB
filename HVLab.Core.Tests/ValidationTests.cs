@@ -81,6 +81,11 @@ public class InputValidatorTests
     [Theory]
     [InlineData("Win 11_Lab", "Win-11-Lab")]
     [InlineData("SERVER-WITH-A-LONG-NAME", "SERVER-WITH-A-L")]
+    [InlineData("SMADX-EXAMEN-VM01", "SMADX-EXAMEN-01")]      // the number stays: VM01 and VM02 are two computers
+    [InlineData("SMADX-EXAMEN-SRV-100", "SMADX-EXAMEN100")]
+    [InlineData("WINDOWS-SERVER-2025", "WINDOWS-SER2025")]
+    [InlineData("LAB-20250101123456789", "LAB-20250101123")]  // a long number cannot be kept whole
+    [InlineData("12345678901234567890-01", "VM-123456789012")]
     [InlineData("2025", "VM-2025")]
     public void ToComputerName_produces_a_valid_name(string vmName, string expected)
     {

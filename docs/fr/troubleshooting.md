@@ -57,7 +57,7 @@ Pas d'Internet dans la VM
 :   Vérifiez que :
 
     - la VM est sur le commutateur interne qui porte le [réseau NAT](guide/networking.md#reseaux-nat) ;
-    - la VM a une IP fixe dans le sous-réseau du NAT, avec la passerelle du NAT comme passerelle par défaut et un serveur DNS.
+    - la VM a une IP fixe dans le sous-réseau du NAT, avec la passerelle du NAT comme passerelle par défaut et un serveur DNS qui n'est pas cette passerelle (le NAT de Windows ne répond pas aux requêtes DNS).
 
 ## Signaler un problème
 

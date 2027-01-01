@@ -35,7 +35,7 @@ public static class LabDisplay
     {
         "create" => "",   // add
         "exists" => "",   // check mark
-        "conflict" => "", // warning: a namesake VM outside the lab
+        "conflict" or "warning" => "", // warning: a namesake VM outside the lab
         _        => "",   // error
     };
 
@@ -44,7 +44,7 @@ public static class LabDisplay
         {
             "create" => "AccentTextFillColorPrimaryBrush",
             "exists" => "TextFillColorSecondaryBrush",
-            "conflict" => "SystemFillColorCautionBrush",
+            "conflict" or "warning" => "SystemFillColorCautionBrush",
             _        => "SystemFillColorCriticalBrush",
         }];
 
@@ -53,6 +53,7 @@ public static class LabDisplay
         "create" => "LABS_PlanCreate",
         "exists" => "LABS_PlanExists",
         "conflict" => "LABS_PlanConflict",
+        "warning"  => "LABS_PlanWarning",
         _        => "LABS_PlanMissing",
     }];
 

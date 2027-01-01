@@ -90,7 +90,7 @@ In **Create VM**, choose the Linux base. The **Answer file** section becomes **c
 | Language | Sets the console keyboard layout: `fr`, `us`, `gb`, `de`, `es` or `it`. |
 | Time zone | Converted to its Linux name, for example `Romance Standard Time` → `Europe/Paris`. |
 | Static IP address | Off by default: the clone uses DHCP. Turned on, it asks for the 1st VM's address, the prefix, the gateway and the DNS servers. |
-| Commands at first boot | Optional, one per line, for example `dnf -y install nginx`. Run once, as root, at the end of the first boot (cloud-init `runcmd`). A line that starts with `#` is ignored. |
+| Commands at first boot | Optional, for example `dnf -y install nginx`. The text is an `sh` script run once, as root, at the end of the first boot (cloud-init `runcmd`). It is kept as you write it: indentation, `if` blocks and heredocs included. For `bash`, write your script to a file with a heredoc, then run `bash file`. |
 
 !!! warning "No secret in the commands"
     The commands are written in clear on the `CIDATA` disk, which stays attached to the clone. Do not put a password in them.

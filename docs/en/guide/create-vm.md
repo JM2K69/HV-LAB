@@ -32,7 +32,7 @@ Leave **Use an answer file** checked to get an unattended setup.
 
 | Field | Notes |
 |---|---|
-| Computer name | 15 characters at most. In bulk mode each VM gets its own name. |
+| Computer name | 15 characters at most: a longer name is cut, but keeps its final number (`SMADX-EXAMEN-VM01` gives `SMADX-EXAMEN-01`). In bulk mode each VM gets its own name. |
 | Administrator password | **Required**. The password of the `Administrator` [account](#accounts), or `Admins` on Windows 10/11. Use the eye button to show or hide it. |
 | Language / Locale | `fr-FR`, `en-US`, `en-GB`, `de-DE`, `es-ES` or `it-IT`. Sets the UI language, system locale, user locale and keyboard. |
 | Time zone | For example `Romance Standard Time` (Paris) or `Pacific Standard Time`. |

@@ -18,7 +18,7 @@ public class CloudInitConfig
     /// <summary>UI language of the form (fr-FR…), which gives the keyboard layout.</summary>
     public string Language     { get; set; } = "fr-FR";
     public StaticIpConfig? StaticIp { get; set; }
-    /// <summary>Shell commands run once, as root, at the end of the first boot (cloud-init runcmd), in order.</summary>
+    /// <summary>Lines of the sh script run once, as root, at the end of the first boot (cloud-init runcmd).</summary>
     public IReadOnlyList<string> RunCommands { get; set; } = [];
 }
 
@@ -68,7 +68,8 @@ public static class CloudInitGenerator
         user.Append($"keyboard:\n  layout: {KeyboardLayout(c.Language)}\n");
         if (c.RunCommands.Count > 0)
         {
-            // Each item is run by sh -c; quoted, so YAML never reads a colon or a # of the command as its own
+            // cloud-init joins the items into one sh script, a line each: an if, a loop or a heredoc can span several.
+            // Quoted, so YAML never reads a colon, a # or the indentation of a line as its own
             user.Append("runcmd:\n");
             foreach (var command in c.RunCommands) user.Append($"  - {Q(command)}\n");
         }
@@ -77,14 +78,20 @@ public static class CloudInitGenerator
     }
 
     /// <summary>
-    /// The commands of a text box: one per line, trimmed; blank lines and # comment lines are dropped.
+    /// The script of a text box, line by line and as typed: the indentation, the blank lines and the # lines belong to
+    /// the files that heredocs write (YAML, Python, #!/bin/bash). Only the blank lines around it are dropped, and a
+    /// text without any command gives nothing to run.
     /// Any line ending: a WinUI TextBox separates its lines with a lone \r, so splitting on \n alone would read the
-    /// whole text as one line (and drop all of it when it starts with a comment).
+    /// whole text as one line.
     /// </summary>
     public static IReadOnlyList<string> ParseCommands(string? text)
-        => (text ?? "").ReplaceLineEndings("\n").Split('\n').Select(l => l.Trim())
-                       .Where(l => l.Length > 0 && !l.StartsWith('#'))
-                       .ToList();
+    {
+        var lines = (text ?? "").ReplaceLineEndings("\n").Split('\n');
+        if (lines.All(l => l.Trim() is "" or ['#', ..])) return [];
+        var first = Array.FindIndex(lines, l => l.Trim().Length > 0);
+        var last  = Array.FindLastIndex(lines, l => l.Trim().Length > 0);
+        return lines[first..(last + 1)];
+    }
 
     private static string NetworkConfig(StaticIpConfig ip)
     {

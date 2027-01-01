@@ -221,8 +221,20 @@ public sealed record VhdxAnalysis(int Generation, long SizeGB, string VhdType, b
 public interface INatService
 {
     Task<List<NatNetwork>> GetNatNetworksAsync();
-    Task CreateNatNetworkAsync(string switchName, string natName, string gatewayIP, int prefixLength);
+    /// <param name="replaceAddress">Replace another IPv4 address of the host on that switch, instead of refusing.</param>
+    Task CreateNatNetworkAsync(string switchName, string natName, string gatewayIP, int prefixLength, bool replaceAddress = false);
     Task RemoveNatNetworkAsync(string name);
+}
+
+/// <summary>TCP ports of this PC redirected to a VM (the port proxy of Windows).</summary>
+public interface IPortForwardService
+{
+    Task<List<Models.PortForward>> GetAllAsync();
+    /// <summary>Redirects a port of every address of this PC; either it listens at the end, or an error says why.</summary>
+    /// <param name="openFirewall">Also let the other PCs in: an inbound firewall rule for that port.</param>
+    Task AddAsync(int listenPort, string targetAddress, int targetPort, bool openFirewall);
+    /// <summary>Removes the redirection, and the firewall rule HV-LAB made for it.</summary>
+    Task RemoveAsync(Models.PortForward forward);
 }
 
 /// <summary>Applies the theme preference ("System" / "Light" / "Dark") to the main window (UI layer).</summary>

@@ -86,7 +86,11 @@ public class GeneratedScriptTests
                                                 2048, 2, 2, Folder, null, true, false, notes,
                                                 BaseImageInfo.LinuxSecureBootTemplate, seed));
         await Run("nat",               () => nat.CreateNatNetworkAsync(Switch, "NAT'1 $(x)", "192.168.50.1", 24));
+        await Run("nat (replace ip)",  () => nat.CreateNatNetworkAsync(Switch, "NAT'1 $(x)", "192.168.50.1", 24, replaceAddress: true));
         await Run("remove nat",        () => nat.RemoveNatNetworkAsync("NAT'1 $(x)"));
+        var ports = new PortForwardService(runner) { ReadEntries = () => [], ListeningPorts = () => [] };
+        await Run("redirect port",     () => ports.AddAsync(8080, "192.168.50.20", 80, openFirewall: true));
+        await Run("redirect port (x)", () => ports.RemoveAsync(new PortForward("it's $(x)", 8080, "192.168.50.20", 80)));
         await Run("wim images",        () => vhdx.GetWimImagesAsync(@"D:\ISO\it's\install.wim"));
         await Run("new base",          () => vhdx.CreateBaseVhdxAsync(@"D:\Bases\it's $(x).vhdx", 60));
         await Run("discard base",      () => vhdx.DiscardPartialVhdxAsync(@"D:\Bases\it's.vhdx"));

@@ -150,12 +150,19 @@ public static partial class InputValidator
     public static string? CheckProductKey(string? key)
         => string.IsNullOrWhiteSpace(key) || ProductKeyRegex().IsMatch(key.Trim()) ? null : "Val_ProductKey";
 
-    /// <summary>Derives a valid computer name from a VM name (invalid characters → '-', max 15).</summary>
+    /// <summary>
+    /// Derives a valid computer name from a VM name (invalid characters → '-', max 15). A name that is too long keeps
+    /// its final number: SMADX-EXAMEN-VM01 and VM02 give SMADX-EXAMEN-01 and -02, not the same name twice.
+    /// </summary>
     public static string ToComputerName(string vmName)
     {
         var chars = vmName.Select(c => char.IsAsciiLetterOrDigit(c) || c == '-' ? c : '-').ToArray();
         var name  = new string(chars).Trim('-');
-        if (name.Length > 15) name = name[..15].TrimEnd('-');
+        if (name.Length > 15)
+        {
+            var number = name[(name.AsSpan().LastIndexOfAnyExceptInRange('0', '9') + 1)..];
+            name = number.Length is > 0 and <= 5 ? name[..(15 - number.Length)] + number : name[..15].TrimEnd('-');
+        }
         if (name.Length == 0 || name.All(char.IsDigit)) name = "VM-" + name;
         return name.Length > 15 ? name[..15] : name;
     }
