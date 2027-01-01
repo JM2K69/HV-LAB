@@ -67,6 +67,17 @@ public class HyperVLiveCarryTests
             after.ProcessorCount = 2;
             await Hv.SetVmSettingsAsync(id, before, after);
 
+            // The Hyper-V module of a warm shell may still say "Running" just after a VM was turned off (livetests\state.log):
+            // going back must not start the VM again on that word
+            var target = (await FindAsync(a))[0].Id;
+            await Task.WhenAll(Enumerable.Range(0, 3).Select(_ => Ps.RunAsync($"(Get-VM -Id '{target}').State; Start-Sleep -Milliseconds 300")));
+            await Hv.PowerAsync(target, VmPowerAction.TurnOff);
+            var said = await Task.WhenAll(Enumerable.Range(0, 3).Select(_ => Ask($"(Get-VM -Id '{target}').State; Start-Sleep -Milliseconds 300")));
+            File.WriteAllText(Path.Combine(Folder, "state.log"), $"turned off; WMI: {(await FindAsync(a))[0].State}; module: {string.Join(", ", said)}");
+            await Hv.ApplyCheckpointAsync(target, (await Hv.GetCheckpointsAsync(target)).Single(c => c.Name == "lab cp").Id);
+            Assert.NotEqual("Running", (await FindAsync(a))[0].State);
+            await Hv.PowerAsync(target, VmPowerAction.Start);
+
             await page.RestoreSelectedCommand.ExecuteAsync(null);
             Assert.False(page.HasError, page.ErrorMessage);
             Assert.Equal(1, (await Hv.GetVmSettingsAsync(id)).ProcessorCount);

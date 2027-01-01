@@ -117,6 +117,7 @@ public class GeneratedScriptTests
         // Scripts run inside a guest (PowerShell Direct carries them as base64): parsed as they are
         return labels.Zip(runner.Scripts)
                      .Append(("dc feature", LabBlueprintService.FeatureScript))
+                     .Append(("dc directory", LabBlueprintService.DirectoryScript))
                      .Append(("dc promotion", LabBlueprintService.PromotionScript("lab.local", "P@ss'\"$(x)`")))
                      .ToList();
     }

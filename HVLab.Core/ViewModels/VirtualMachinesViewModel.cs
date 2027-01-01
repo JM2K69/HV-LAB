@@ -424,7 +424,7 @@ public partial class VirtualMachinesViewModel(IHyperVService hvService, IDialogS
             started = errors.Count == 0;
             for (var i = 0; started && i < targets.Count; i++)
             {
-                try { await _hvService.ApplyCheckpointAsync(targets[i].Target, chosen[i].Id); }
+                try { await _hvService.ApplyCheckpointAsync(targets[i].Target, chosen[i].Id, restart: false); }
                 catch (Exception ex) { errors.Add($"{targets[i].Name}: {ex.Message}"); }
             }
         }

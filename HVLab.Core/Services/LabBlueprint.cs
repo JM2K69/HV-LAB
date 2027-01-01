@@ -416,9 +416,16 @@ public sealed partial class LabBlueprintService(IHyperVService hv, INatService n
         waiting = T("LAB_DcWaitingAd", dc.Name, domain.Name);
         progress?.Report(waiting);
         await UntilGuestAsync(dc.Name, vm.Id, [domainAdmin], lab.Password,
-            "(Get-ADDomain -Current LocalComputer -ErrorAction Stop).DNSRoot",
+            DirectoryScript,
             root => root.Equals(domain.Name, StringComparison.OrdinalIgnoreCase), DirectoryTimeout, waiting, progress, ct);
     }
+
+    /// <summary>The DNS name of the domain once its directory answers: up to ten minutes after the promotion.</summary>
+    internal const string DirectoryScript = $$"""
+        try { (Get-ADDomain -Current LocalComputer -ErrorAction Stop).DNSRoot }
+        catch { if ($_.Exception.GetType().Name -eq 'ADServerDownException') { '{{DirectoryStarting}}' } else { throw } }
+        """;
+    internal const string DirectoryStarting = "directory-starting";
 
     internal const string FeatureScript = "Install-WindowsFeature AD-Domain-Services -IncludeManagementTools -ErrorAction Stop | Out-Null";
 
@@ -460,7 +467,8 @@ public sealed partial class LabBlueprintService(IHyperVService hv, INatService n
                 {
                     var output = (await hv.InvokeInGuestAsync(vmId, account, password, script, ct: ct)).Trim();
                     if (accept(output)) return output;
-                    last = output;
+                    last = output == DirectoryStarting ? T("LAB_DirectoryStarting")
+                         : output.StartsWith("IMAGE_STATE_", StringComparison.Ordinal) ? T("CHK_Setup") : output;
                 }
                 catch (Exception ex) when (ex is not OperationCanceledException) { last = ex.Message; }
             }

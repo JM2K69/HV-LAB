@@ -522,7 +522,7 @@ public class VmManagementViewModelTests
         await d.ApplyCheckpointCommand.ExecuteAsync(null);
         await d.RenameCheckpointCommand.ExecuteAsync(null);
         await d.RemoveCheckpointCommand.ExecuteAsync(null);
-        Assert.Equal([$"apply {a.Id} CP1", $"rename-checkpoint {a.Id} CP1 Renamed", $"remove-checkpoint {a.Id} CP1 False"], hv.Calls);
+        Assert.Equal([$"apply {a.Id} CP1 restart", $"rename-checkpoint {a.Id} CP1 Renamed", $"remove-checkpoint {a.Id} CP1 False"], hv.Calls);
     }
 
     [Fact]
@@ -590,6 +590,17 @@ public class VmScriptTests
         var plan = await new HyperVService(runner).GetDeletePlanAsync("A");
         Assert.Equal([@"C:\VMs\A\A.vhdx"], plan.Files);      // a one-item array unrolled by PowerShell still reads
         Assert.Contains("$baseDir", runner.Scripts.Single());
+    }
+
+    [Theory]
+    [InlineData("Administrator", @".\Administrator")]          // refused by a domain member without its prefix
+    [InlineData(@"LAB\Administrator", @"LAB\Administrator")]
+    [InlineData("admin@lab.local", "admin@lab.local")]
+    public async Task A_bare_guest_account_is_a_local_one(string account, string sent)
+    {
+        var runner = new FakePowerShellRunner(_ => "");
+        await new HyperVService(runner).InvokeInGuestAsync("A", account, "P@ss", "1");
+        Assert.Contains($"PSCredential (({HyperVService.PsLiteral(sent)}), $pass)", runner.Scripts.Single());
     }
 
     [Fact]

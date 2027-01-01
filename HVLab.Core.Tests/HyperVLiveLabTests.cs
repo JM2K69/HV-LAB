@@ -229,7 +229,12 @@ public class HyperVLiveLabTests
         }
         var progress = new Callback(Trace);
         var names = lab.Vms.Select(v => v.Name).ToList();
-        var svc = new LabBlueprintService(Hv, Nat, Vhdx) { BaseFolder = () => BasesFolder, VmsFolder = () => Folder };
+        // Each setup takes one or two minutes on Server Core: a VM that does not answer is known sooner than by default
+        var svc = new LabBlueprintService(Hv, Nat, Vhdx)
+        {
+            BaseFolder = () => BasesFolder, VmsFolder = () => Folder,
+            GuestSetupTimeout = TimeSpan.FromMinutes(12), CheckTimeout = TimeSpan.FromMinutes(8),
+        };
         try
         {
             Assert.Null(lab.Validate());
@@ -274,9 +279,28 @@ public class HyperVLiveLabTests
             await OnDc("New-ADUser -Name hvlt-after");
             await page.RestoreSelectedCommand.ExecuteAsync(null);
             Assert.False(page.HasError, page.ErrorMessage);
-            Trace("went back to the checkpoint");
-            await AssertReadyAsync("after going back");
-            Assert.Equal("0", await OnDc("@(Get-ADUser -Filter \"Name -eq 'hvlt-after'\").Count"));
+            Trace($"went back to the checkpoint: {string.Join(", ", (await Hv.GetVirtualMachinesAsync()).Where(v => names.Contains(v.Name)).Select(v => $"{v.Name} {v.State}"))}");
+            try
+            {
+                await AssertReadyAsync("after going back");
+                Assert.Equal("0", await OnDc("@(Get-ADUser -Filter \"Name -eq 'hvlt-after'\").Count"));
+                // Windows may only notice later that the controller went back, and then stop sharing SYSVOL
+                await Task.Delay(TimeSpan.FromMinutes(5));
+                await AssertReadyAsync("five minutes later");
+            }
+            finally
+            {
+                // What the controller says of it, before the VMs are removed
+                Trace("controller:" + Environment.NewLine + await OnDc("""
+                    "now $(Get-Date -Format HH:mm:ss), shares: $((Get-SmbShare).Name -join ', ')"
+                    foreach ($log in 'DFS Replication', 'Directory Service') {
+                        Get-WinEvent -LogName $log -MaxEvents 14 -ErrorAction SilentlyContinue | ForEach-Object {
+                            $text = $_.Message -replace '\s+', ' '
+                            "$log $($_.TimeCreated.ToString('HH:mm:ss')) $($_.Id) $($text.Substring(0, [Math]::Min(130, $text.Length)))"
+                        }
+                    }
+                    """));
+            }
         }
         finally { await CleanupAsync(names, sw: lab.Switch, nat: $"{lab.Name}-NAT", group: lab.Name); }
     }

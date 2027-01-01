@@ -177,10 +177,13 @@ public partial class HyperVService(IPowerShellRunner ps, IHyperVWmi? wmi = null)
     /// <summary>
     /// Runs a script in a Windows guest through PowerShell Direct (VMBus: no network, no firewall rule needed).
     /// The account, the password and the script reach PowerShell as base64 literals: no quoting issue, nothing on disk.
+    /// A bare account name is a local one: it is sent as ".\name", which a domain member needs (PowerShell Direct gives
+    /// a bare name the domain "localhost", that only a machine outside a domain accepts).
     /// </summary>
     public async Task<string> InvokeInGuestAsync(string vmId, string account, string password, string script,
                                                  TimeSpan? timeout = null, CancellationToken ct = default)
     {
+        if (account.IndexOfAny(['\\', '@']) < 0) account = $@".\{account}";
         var output = await RunScriptAsync($$"""
             Import-Module Hyper-V -ErrorAction Stop
             $vm   = {{VmExpr(vmId)}}
@@ -192,7 +195,7 @@ public partial class HyperVService(IPowerShellRunner ps, IHyperVWmi? wmi = null)
                 # These errors have no id of their own: their text is compared with the one of PowerShell, in any language
                 $texts = New-Object System.Resources.ResourceManager 'RemotingErrorIdStrings', ([psobject].Assembly)
                 if ($_.Exception.Message -eq $texts.GetString('InvalidCredential')) { throw '##Err_GuestLogon' }
-                if ($_.Exception.Message -eq $texts.GetString('FatalErrorCausingClose')) { throw '##Err_GuestAway' }
+                if (@($texts.GetString('FatalErrorCausingClose'), ($texts.GetString('InvalidVMState') -f $vm.Name)) -contains $_.Exception.Message) { throw '##Err_GuestAway' }
                 throw
             }
             """, timeout: timeout ?? TimeSpan.FromMinutes(10), ct: ct);
@@ -407,12 +410,15 @@ public partial class HyperVService(IPowerShellRunner ps, IHyperVWmi? wmi = null)
             """);
     }
 
-    public Task ApplyCheckpointAsync(string vmName, string checkpointId)
-        => CheckpointScriptAsync(vmName, checkpointId, """
-            $wasRunning = $vm.State -eq 'Running'
-            if ($vm.State -ne 'Off') { Stop-VM -VM $vm -TurnOff -Force -ErrorAction Stop }
+    // The state is read through WMI: the Hyper-V module keeps the last one it saw for a moment, and would start again a
+    // VM that was just turned off. EnabledState: 2 = running, 3 = off.
+    public Task ApplyCheckpointAsync(string vmName, string checkpointId, bool restart = true)
+        => CheckpointScriptAsync(vmName, checkpointId, $$"""
+            function Get-LiveState { (Get-CimInstance -Namespace root\virtualization\v2 -ClassName Msvm_ComputerSystem -Filter "Name='$($vm.Id)'" -ErrorAction Stop).EnabledState }
+            $state = Get-LiveState
+            if ($state -ne 3) { Stop-VM -VM $vm -TurnOff -Force -ErrorAction Stop }
             Restore-VMSnapshot -VMSnapshot $cp -Confirm:$false -ErrorAction Stop
-            if ($wasRunning -and (Get-VM -Id $vm.Id).State -ne 'Running') { Start-VM -VM $vm -ErrorAction Stop }
+            if ({{(restart ? "$true" : "$false")}} -and $state -eq 2 -and (Get-LiveState) -ne 2) { Start-VM -VM $vm -ErrorAction Stop }
             """);
 
     public Task RemoveCheckpointAsync(string vmName, string checkpointId, bool withChildren)

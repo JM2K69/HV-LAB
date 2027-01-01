@@ -58,7 +58,8 @@ public interface IVmService
     // Checkpoints (list through WMI, changes through PowerShell)
     Task<List<CheckpointRow>> GetCheckpointsAsync(string vmId);
     Task CreateCheckpointAsync(string vmName, string checkpointName);
-    Task ApplyCheckpointAsync(string vmName, string checkpointId);
+    /// <param name="restart">Start the VM again if it was running; false leaves it off (or saved, with its memory).</param>
+    Task ApplyCheckpointAsync(string vmName, string checkpointId, bool restart = true);
     Task RemoveCheckpointAsync(string vmName, string checkpointId, bool withChildren);
     Task RenameCheckpointAsync(string vmName, string checkpointId, string newName);
 

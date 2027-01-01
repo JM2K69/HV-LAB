@@ -62,8 +62,9 @@ public sealed partial class LabBlueprintService
     {
         var machine = await FindAsync(vm.Name);
         await EnsureStartedAsync(machine, progress);
+        // The domain controller comes here with its domain account, already promoted: nothing is left to install
+        var waiting = T(account is null ? "LAB_DcWaiting" : "LAB_DcAnswer", vm.Name);
         account ??= machine.Credentials.Account is { Length: > 0 } own ? own : AnswerFileGenerator.AdministratorAccount;
-        var waiting = T("LAB_DcWaiting", vm.Name);
         progress?.Report(waiting);
         await UntilGuestAsync(vm.Name, machine.Id, [account], lab.Password, SetupStateScript, s => s == SetupDone,
                               GuestSetupTimeout, waiting, progress, ct);

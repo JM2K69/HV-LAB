@@ -153,9 +153,9 @@ internal sealed class FakeHyperVService : IHyperVService
     public Task<List<CheckpointRow>> GetCheckpointsAsync(string vmId)
         => Task.FromResult((CheckpointsOf.GetValueOrDefault(vmId) ?? CheckpointRows).ToList());
     public Task CreateCheckpointAsync(string vmName, string checkpointName) { Calls.Add($"checkpoint {vmName} {checkpointName}"); return Task.CompletedTask; }
-    public Task ApplyCheckpointAsync(string vmName, string checkpointId)
+    public Task ApplyCheckpointAsync(string vmName, string checkpointId, bool restart = true)
     {
-        Calls.Add($"apply {vmName} {checkpointId}");
+        Calls.Add($"apply {vmName} {checkpointId}{(restart ? " restart" : "")}");
         return vmName == ApplyFailsFor ? Task.FromException(new InvalidOperationException("apply failed")) : Task.CompletedTask;
     }
     public Task RemoveCheckpointAsync(string vmName, string checkpointId, bool withChildren)

@@ -527,21 +527,23 @@ public class LabBlueprintTests
     public async Task A_logon_refused_during_the_setup_is_shown_as_normal()
     {
         var (labs, hv) = DcService();
-        var (asked, lines) = (0, new Lines());
+        var (asked, started, lines) = (0, 0, new Lines());
         // What a VM answers until Windows has created its account, then a restart, then the controller (each time it is
         // asked with two accounts: the one of the domain, then its own)
         hv.Guest = (_, script) => ++asked switch
         {
             1 or 2 => throw new PowerShellException(T("Err_GuestLogon"), "##Err_GuestLogon", 1),
             3 or 4 => throw new PowerShellException(T("Err_GuestAway"), "##Err_GuestAway", 1),
-            _ => script.Contains("DomainRole") ? "5" : script.Contains("Get-ADDomain") ? "corp.lab.local" : "",
+            5 => "2",                                                // Windows is there: promoted, then its directory starts
+            _ => script != LabBlueprintService.DirectoryScript ? "" : started++ == 0 ? LabBlueprintService.DirectoryStarting : "corp.lab.local",
         };
         await labs.DeployAsync(LabBlueprint.Parse(DcJson), lines);
 
         var waiting = T("LAB_DcWaiting", "DC01");
         Assert.Contains(T("LAB_GuestNotYet", waiting, 1), lines);
         Assert.Contains(T("LAB_GuestWaiting", waiting, 1, T("Err_GuestAway")), lines);
-        Assert.DoesNotContain(lines, l => l.Contains(T("Err_GuestLogon")));
+        Assert.Contains(T("LAB_GuestWaiting", T("LAB_DcWaitingAd", "DC01", "corp.lab.local"), 1, T("LAB_DirectoryStarting")), lines);
+        Assert.DoesNotContain(lines, l => l.Contains(T("Err_GuestLogon")) || l.Contains(LabBlueprintService.DirectoryStarting));
     }
 
     [Fact]
