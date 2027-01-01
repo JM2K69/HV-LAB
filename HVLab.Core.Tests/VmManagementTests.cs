@@ -331,6 +331,96 @@ public class VmManagementViewModelTests
         Assert.Equal([$"power {a.Id} Pause", $"checkpoint {a.Id} baseline", $"checkpoint {b.Id} baseline", $"power {a.Id} Resume"], hv.Calls);
     }
 
+    private static CheckpointRow Cp(string id, string name, int day) => new(id, name, new DateTime(2027, 1, day), 0, false);
+
+    /// <summary>A DC (on) and a member (off), both with the checkpoints "avant" and "après"; the member also has its own.</summary>
+    private static (VirtualMachine Srv, VirtualMachine Dc, FakeHyperVService Hv) LabWithCheckpoints()
+    {
+        var srv = Vm("02-SRV", "Off"); var dc = Vm("01-DC", "Running");
+        var hv = new FakeHyperVService { Vms = [srv, dc] };
+        hv.CheckpointsOf[dc.Id]  = [Cp("dc1", "avant", 1), Cp("dc2", "après", 3), new("now", "", null, 1, true)];
+        hv.CheckpointsOf[srv.Id] = [Cp("s0", "avant", 1), Cp("s1", "avant", 2), Cp("s2", "après", 3), Cp("s3", "à part", 4)];
+        return (srv, dc, hv);
+    }
+
+    private static async Task<VirtualMachinesViewModel> SelectAllAsync(FakeHyperVService hv, FakeDialogService dialogs)
+    {
+        var vm = new VirtualMachinesViewModel(hv, dialogs) { SequenceHeartbeatTimeout = TimeSpan.Zero };
+        await vm.RefreshAsync();
+        vm.SetSelection(vm.VirtualMachines);
+        return vm;
+    }
+
+    [Fact]
+    public async Task Resetting_a_lab_turns_everything_off_goes_back_then_starts_in_order()
+    {
+        var (srv, dc, hv) = LabWithCheckpoints();
+        var dialogs = new FakeDialogService { PickIndex = 1 };
+        var vm = await SelectAllAsync(hv, dialogs);
+        await vm.RestoreSelectedCommand.ExecuteAsync(null);
+
+        // Only the names every VM has, the newest first; the newest "avant" of a VM that has two
+        Assert.Equal(["après", "avant"], dialogs.LastItems.Select(i => i.Split("  ·  ")[0]));
+        Assert.Equal([$"power {dc.Id} TurnOff", $"apply {dc.Id} dc1", $"apply {srv.Id} s1", $"power {dc.Id} Start", $"power {srv.Id} Start"], hv.Calls);
+        Assert.False(vm.HasError);
+        Assert.Contains("avant", vm.Status);
+        Assert.DoesNotContain(vm.VirtualMachines, v => v.IsBusy);
+    }
+
+    [Fact]
+    public async Task Resetting_a_lab_can_leave_it_off_or_be_cancelled()
+    {
+        var (srv, dc, hv) = LabWithCheckpoints();
+        var vm = await SelectAllAsync(hv, new FakeDialogService { Option = false });
+        await vm.RestoreSelectedCommand.ExecuteAsync(null);
+        Assert.Equal([$"power {dc.Id} TurnOff", $"apply {dc.Id} dc2", $"apply {srv.Id} s2"], hv.Calls);
+
+        hv.Calls.Clear();
+        vm = await SelectAllAsync(hv, new FakeDialogService { PickIndex = null });
+        await vm.RestoreSelectedCommand.ExecuteAsync(null);
+        Assert.Empty(hv.Calls);
+    }
+
+    [Fact]
+    public async Task Resetting_a_lab_goes_back_nowhere_when_a_vm_stays_on()
+    {
+        var (_, dc, hv) = LabWithCheckpoints();
+        hv.PowerError = new InvalidOperationException("busy");
+        var vm = await SelectAllAsync(hv, new FakeDialogService());
+        await vm.RestoreSelectedCommand.ExecuteAsync(null);
+        Assert.Equal([$"power {dc.Id} TurnOff"], hv.Calls);
+        Assert.Contains("busy", vm.ErrorMessage);
+        Assert.Contains(LocalizationService.T("VM_LabRestoreNotStarted"), vm.ErrorMessage);
+    }
+
+    [Fact]
+    public async Task A_lab_reset_in_part_is_not_started()
+    {
+        var (srv, dc, hv) = LabWithCheckpoints();
+        hv.ApplyFailsFor = dc.Id;
+        var vm = await SelectAllAsync(hv, new FakeDialogService());
+        await vm.RestoreSelectedCommand.ExecuteAsync(null);
+        Assert.Equal([$"power {dc.Id} TurnOff", $"apply {dc.Id} dc2", $"apply {srv.Id} s2"], hv.Calls);
+        Assert.Contains(LocalizationService.T("VM_LabRestorePartial"), vm.ErrorMessage);
+    }
+
+    [Fact]
+    public async Task Resetting_a_lab_names_the_vms_without_checkpoint()
+    {
+        var (srv, _, hv) = LabWithCheckpoints();
+        var dialogs = new FakeDialogService();
+        hv.CheckpointsOf[srv.Id] = [Cp("s3", "à part", 4)];
+        var vm = await SelectAllAsync(hv, dialogs);
+        await vm.RestoreSelectedCommand.ExecuteAsync(null);
+        Assert.Equal(LocalizationService.T("VM_LabRestoreNone", 2), vm.ErrorMessage);
+
+        hv.CheckpointsOf[srv.Id] = [];
+        await vm.RestoreSelectedCommand.ExecuteAsync(null);
+        Assert.Equal(LocalizationService.T("VM_LabRestoreWithout", "02-SRV"), vm.ErrorMessage);
+        Assert.Equal(0, dialogs.Calls);
+        Assert.Empty(hv.Calls);
+    }
+
     [Fact]
     public async Task Start_in_sequence_goes_by_name_and_skips_running_vms()
     {

@@ -71,9 +71,12 @@ public sealed record RelinkOptions(RelinkMode Mode, string? Folder, IReadOnlyLis
 /// differencing disks at the base images where they now are; or repairs the links of registered VMs whose base moved.
 /// Without --apply it only reports what it would do.
 /// </summary>
-public sealed class RelinkCommand(IVmRelinkService service, TextWriter output)
+public sealed class RelinkCommand(IVmRelinkService service, TextWriter output, LabPackageService? packages = null)
 {
     public const int ExitOk = 0, ExitFailed = 1, ExitUsage = 2, ExitNotElevated = 3;
+
+    /// <summary>The switches the network of a carried lab brings: the cards of its VMs are not left without one.</summary>
+    private readonly HashSet<string> _created = new(StringComparer.OrdinalIgnoreCase);
 
     /// <param name="defaultBases">Base folder of the HV-LAB settings, searched when no --bases is given.</param>
     public async Task<int> RunAsync(RelinkOptions options, string defaultBases)
@@ -112,6 +115,7 @@ public sealed class RelinkCommand(IVmRelinkService service, TextWriter output)
         }
 
         output.WriteLine(T("RLK_Scanning", folder));
+        var networks = await ReadNetworksAsync(folder);
         var (vms, repairs) = await VmRelinkService.AnalyzeImportAsync(service, folder, bases);
         if (vms.Count == 0)
         {
@@ -125,7 +129,7 @@ public sealed class RelinkCommand(IVmRelinkService service, TextWriter output)
             output.WriteLine(T("RLK_Vm", vm.Name, vm.ConfigPath));
             if (vm.AlreadyRegistered) { output.WriteLine(T("RLK_Registered")); continue; }
             foreach (var r in VmRelinkService.RepairsOf(vm, repairs)) WriteRepair(r);
-            foreach (var issue in vm.Issues) WriteIssue(issue, folder, switchName);
+            foreach (var issue in vm.Issues) WriteIssue(issue, vm, folder, switchName);
             output.WriteLine(T(VmRelinkService.CanImport(vm, repairs, folder) ? "RLK_Ready" : "RLK_Blocked"));
         }
         var others = repairs.Where(r => !vms.Any(vm => VmRelinkService.IsUnder(r.Link.Disk, vm.Folder))).ToList();
@@ -140,9 +144,22 @@ public sealed class RelinkCommand(IVmRelinkService service, TextWriter output)
         if (!apply)
         {
             output.WriteLine(T("RLK_DryRun"));
-            return repairs.All(r => r.Found) && vms.All(vm => vm.AlreadyRegistered || VmRelinkService.CanImport(vm, repairs, folder))
+            return networks.All(n => n.Possible) && repairs.All(r => r.Found) && vms.All(vm => vm.AlreadyRegistered || VmRelinkService.CanImport(vm, repairs, folder))
                 ? ExitOk : ExitFailed;
         }
+
+        // The network first: the VMs find their switch. If it fails, they would be imported disconnected: nothing else is done
+        foreach (var (lab, _) in networks.Where(n => n.Possible))
+            try
+            {
+                await packages!.CreateNetworkAsync(lab);
+                output.WriteLine(T("RLK_NetworkReady", lab.Name));
+            }
+            catch (Exception ex)
+            {
+                output.WriteLine(T("RLK_NetworkFailed", lab.Name, ex.Message));
+                return ExitFailed;
+            }
 
         var (relinked, failedLinks) = await RelinkAsync(repairs);
         int imported = 0, failed = failedLinks.Count;
@@ -171,6 +188,25 @@ public sealed class RelinkCommand(IVmRelinkService service, TextWriter output)
         output.WriteLine();
         output.WriteLine(T("RLK_SummaryImport", imported, relinked, failed));
         return failed == 0 ? ExitOk : ExitFailed;
+    }
+
+    /// <summary>The networks of the labs HV-LAB carried to this folder; not possible when this host refuses a part of one.</summary>
+    private async Task<List<(LabPackage Lab, bool Possible)>> ReadNetworksAsync(string folder)
+    {
+        var networks = new List<(LabPackage, bool)>();
+        if (packages is null) return networks;
+        foreach (var (_, lab) in LabPackage.FindIn(folder))
+        {
+            var steps = await packages.PlanNetworkAsync(lab);
+            if (steps.Count == 0) continue;
+            output.WriteLine();
+            output.WriteLine(T("RLKUI_LabNetwork", lab.Name));
+            foreach (var step in steps) output.WriteLine("  " + ViewModels.RelinkViewModel.NetworkLine(step));
+            var possible = steps.All(s => s.Action != LabBlueprintService.Missing);
+            if (possible) _created.UnionWith(steps.Where(s => s.Kind == "switch" && s.Action == LabBlueprintService.Create).Select(s => s.Name));
+            networks.Add((lab, possible));
+        }
+        return networks;
     }
 
     // ─── repair ───────────────────────────────────────────────────────────────
@@ -240,16 +276,20 @@ public sealed class RelinkCommand(IVmRelinkService service, TextWriter output)
     private void WriteRepair(LinkRepair r)
     {
         output.WriteLine(T("RLK_Disk", r.Link.Disk));
-        output.WriteLine(T("RLK_Expected", r.Link.MissingParent));
+        output.WriteLine(T(r.Link.WrongParent ? "RLK_WrongParent" : "RLK_Expected", r.Link.MissingParent));
         if (r.Found) output.WriteLine(T("RLK_Found", r.NewParent));
         else if (r.Ambiguous) output.WriteLine(T("RLK_Ambiguous", string.Join(", ", r.Candidates)));
         else output.WriteLine(T("RLK_NotFound"));
+        if (!r.Found && r.OtherDisks.Count > 0) output.WriteLine(T("RLK_SameName", string.Join(", ", r.OtherDisks)));
     }
 
-    private void WriteIssue(VmIssue issue, string folder, string? switchName)
+    private void WriteIssue(VmIssue issue, RecoveredVm vm, string folder, string? switchName)
     {
         switch (issue.Kind)
         {
+            case VmIssueKind.Network when issue.Path is { } name && _created.Contains(name):
+                output.WriteLine("  " + T("RLKUI_NetworkLab", name));
+                break;
             case VmIssueKind.Network:
                 output.WriteLine(T("RLK_Network", issue.Message));
                 output.WriteLine(switchName is null ? T("RLK_NetworkOff") : T("RLK_NetworkTo", switchName));
@@ -258,7 +298,7 @@ public sealed class RelinkCommand(IVmRelinkService service, TextWriter output)
                 output.WriteLine(T("RLK_Dvd", issue.Path ?? issue.Message));
                 break;
             case VmIssueKind.Disk:
-                var moved = VmRelinkService.MovedDisk(issue, folder);
+                var moved = VmRelinkService.MovedDisk(issue, vm, folder);
                 output.WriteLine(moved is null ? T("RLK_DiskMissing", issue.Path ?? issue.Message) : T("RLK_DiskMoved", issue.Path, moved));
                 break;
             case VmIssueKind.Group:

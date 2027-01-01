@@ -7,9 +7,9 @@ HV-LAB does not import VMs into Hyper-V. For a recovered VM folder, copied from 
 
 A VM created by HV-LAB runs on a differencing disk, which keeps the path of its base, for example `C:\HV-LAB\BaseImages\BASE_WS2025_10.0.26100_64.vhdx`. When the bases are not in the same place on the new host, the VM no longer starts: "the chain of virtual hard disks is broken". HVLab-Relink:
 
-1. finds the disks whose parent is missing;
-2. finds each base by its file name, in the base image folders;
-3. restores the link with `Set-VHD -ParentPath`. Hyper-V checks that the file found is the original base, with the identifier kept in the VM's disk. Another base with the same name, even one built from the same ISO, is refused;
+1. finds the disks whose parent is missing, or is not the right one: at the same place and with the same name, but built separately;
+2. finds each base by its file name, in the base image folders, and checks its identifier. A base with the same name, even one built from the same ISO, is left out. A renamed VHDX base is found by its identifier;
+3. restores the link with `Set-VHD -ParentPath`. Hyper-V checks in turn that it is the original base;
 4. imports the VM into Hyper-V, in place and with the same identifier (`Import-VM`).
 
 Like HV-LAB, it asks for administrator rights.
@@ -28,11 +28,22 @@ Each card then shows its result: **Imported**, the number of links restored, or 
 | Card state | Meaning |
 |---|---|
 | Ready | The bases are found: the VM can be imported. |
-| Blocked | A base is not found, or several files have its name: the details say which. Add the right folder to the base image folders, then analyze again. |
+| Blocked | A base is not found, or several files have its name: the details say which, and name the files of the same name that are other disks. Add the right folder to the base image folders, then analyze again. |
 | Already registered in Hyper-V | A VM with the same identifier exists: it is not changed. |
 | Running | Repair mode: stop the VM, then analyze again. |
 
 Changing the folder or the mode clears the result: analyze again before you apply.
+
+## A carried lab
+
+A folder made by [Carry to another PC…](labs.md#carry-a-lab) holds all that is needed: the VMs, their bases and the description of the network.
+
+1. First copy it to where it will stay, on a drive of this PC: the VMs stay there after the import.
+2. Choose it as the **Recovered folder**, then **Analyze**.
+3. A first card, **Network of the lab**, lists the switches and the NAT: **to create**, **already there** or **to check**. When ticked, it is done before the VMs, which then find their switch.
+4. **Apply**: the network is created, then the VMs are imported into their Hyper-V group. If the network cannot be created, no VM is imported: fix the cause, then try again.
+
+When this PC already has, at the same place, a base or a disk of the same name, those of the folder are used anyway. An external switch is not created again: create it in [Switches & NAT](networking.md) before the import, with the same name, or choose another switch for these adapters.
 
 ## Repair registered VMs
 
@@ -40,7 +51,7 @@ When you move the base images folder, the registered VMs lose their base the sam
 
 ## When a VM is imported
 
-- a network adapter whose switch is missing is connected to the chosen switch, or disconnected;
+- a network adapter whose switch is missing is connected to the switch created with the [lab network](#a-carried-lab), else to the chosen switch, else disconnected;
 - a missing ISO image is ejected from the DVD drive;
 - a disk stored elsewhere in the recovered folder is found by its name;
 - a Hyper-V group missing on this host, such as the HV-LAB lab of the VM, is recreated with its original identifier, and the VM goes back in it. The next VMs of the same lab join it. When a lab of the same name already exists on the host, the VM joins it;
@@ -72,7 +83,7 @@ VM "SRV-01": E:\Recovered-VMs\SRV-01\Virtual Machines\1C99DA8D-….vmcx
 Nothing was changed. Run again with --apply to apply.
 ```
 
-Run the same command again with `--apply` to restore the links and import the VMs. To repair the registered VMs:
+Run the same command again with `--apply` to restore the links and import the VMs. With a [carried lab](#a-carried-lab), the lab network is created first. To repair the registered VMs:
 
 ```powershell
 & "C:\Program Files\HV-LAB\HVLab-Relink-Cli.exe" repair --bases D:\Hyper-V\Bases
@@ -89,6 +100,6 @@ Run the same command again with `--apply` to restore the links and import the VM
 | Exit code | Meaning |
 |---|---|
 | 0 | Everything is done, or there is nothing to do. Without `--apply`, everything can be done. |
-| 1 | At least one link or VM could not be handled. The details are shown. |
+| 1 | At least one link, VM or the lab network could not be handled. The details are shown. |
 | 2 | Wrong command line, folder or switch not found. |
 | 3 | PowerShell is not elevated. |

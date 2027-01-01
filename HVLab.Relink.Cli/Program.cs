@@ -26,7 +26,9 @@ if (options.Mode != RelinkMode.Help && !new WindowsPrincipal(WindowsIdentity.Get
 using var runner = new PowerShellRunner();
 try
 {
-    return await new RelinkCommand(new VmRelinkService(runner), Console.Out).RunAsync(options, settings.BaseImagesFolder);
+    using var hyperV = new HyperVService(runner);
+    return await new RelinkCommand(new VmRelinkService(runner), Console.Out, new LabPackageService(runner, hyperV, new NatService(runner)))
+        .RunAsync(options, settings.BaseImagesFolder);
 }
 catch (Exception ex)
 {

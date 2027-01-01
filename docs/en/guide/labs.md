@@ -22,6 +22,7 @@ Open the **Labs** page from the left menu, or with the **Labs** button of the **
     - **Controller** and **Member** for a Windows VM, **User** for a Linux VM;
     - **Tags**, comma-separated, written into the VM notes;
     - for a Linux VM, the **commands at first boot**, an `sh` script kept as you write it;
+    - for a Windows VM, the **commands after the setup**, a PowerShell script (see [Windows commands](#windows-commands));
     - the arrows change the creation order, the bin removes the VM;
     - **Add a VM** adds a row.
 6. Click **Save**. An unsaved lab shows **Unsaved changes**, and HV-LAB asks before discarding them.
@@ -44,6 +45,8 @@ A draft can be saved without a password; only deploying needs it.
 
 When an item is **impossible**, nothing is deployed: the error banner names each VM involved and the reason. Deploying the same lab again only creates what is missing, for example a VM you deleted. If a deployment stops halfway, the VMs already created are put in the lab group: the next deployment recognizes them.
 
+During the deployment, a banner shows the current step, and the last answer of the VM it waits for. While Windows installs, the VM does not accept the connection, and the banner says so; if it lasts more than 10 minutes, check the password. **Cancel** stops the deployment as soon as the current step is over; the setup and promotion of the domain controller are never cut halfway. The VMs already created stay in the lab: deploy again to go on, or delete them.
+
 ### A VM with the same name already exists
 
 When an item is **name taken**, **Deploy** says so before creating anything. HV-LAB does not create a VM that exists again: it would take it as it is, with its system, password and network. If it is another machine, the controller promotion or the domain join then fails.
@@ -52,7 +55,20 @@ When an item is **name taken**, **Deploy** says so before creating anything. HV-
 - **Use these VMs**: when it really is the same machine, for example a lab deployed before HV-LAB put its VMs in a group. The VMs taken join the lab group.
 
 !!! note "The VMs are not started"
-    Only the domain controller is left running after the deployment. Select the VMs of the lab (the **Group** filter shows them), then use **Start in sequence**: they start one by one, in name order. See [Several VMs at once](virtual-machines.md#several-vms-at-once).
+    Only the domain controller and the Windows VMs that have commands are left running after the deployment. Then use **Start and check**, or **Start in sequence** on the **Virtual Machines** page (see [Several VMs at once](virtual-machines.md#several-vms-at-once)).
+
+## Start and check
+
+The **State of the lab** card says whether the lab can be used. **Start and check** starts its VMs, the domain controller first, then shows one line per VM:
+
+| VM | What is checked |
+|---|---|
+| Windows | The setup is finished, and the VM has the IP address of the blueprint |
+| Domain controller | Also: the directory answers, and the SYSVOL share is active (no group policy without it) |
+| Domain member | Also: the VM joined the domain, and the trust relationship works |
+| Linux | The heartbeat, and SSH answering from this PC |
+
+A VM that was just created finishes its setup first: allow up to 15 minutes. Windows VMs are checked through [PowerShell Direct](virtual-machines.md#automation-windows-guests), with the account of their notes or the lab password: it works even when the network of the VM is the problem. **Cancel** stops the check; the VMs already started stay on.
 
 ## Export VMs as a blueprint
 
@@ -62,6 +78,28 @@ When an item is **name taken**, **Deploy** says so before creating anything. HV-
 - in the **⋯** menu of a row, or its right-click menu: it exports that VM, or the selected VMs when the row is part of a multi-selection.
 
 HV-LAB writes `<VMs folder>\Blueprints\<name>.json`, named after the group of the VMs, or else after the common start of their names; an existing file is never overwritten (`<name>-2.json`…). The **Labs** page then opens on that lab: its switch, its NAT and, for each VM, its base image, memory, processors, static IP and tags. Fill in the password before you deploy it.
+
+## Carry a lab
+
+**Carry to another PC…** copies a whole lab to a folder, to import on another PC with [HVLab-Relink](relink.md#a-carried-lab). A blueprint only describes the lab, and creates it again from scratch; here, the VMs leave as they are, with their checkpoints.
+
+1. Turn the VMs of the lab off (**Shut down**). A paused or saved VM is refused.
+2. **Virtual Machines** page: select them, then **More > Carry to another PC…**, and choose where to copy: an external drive or a network share. A FAT32 drive, limited to 4 GB per file, is refused.
+3. Check the size, then **Copy**. A banner shows the progress, and **Cancel** deletes the folder started. The VMs cannot start during the copy, and the lab stays on this PC.
+
+| In the folder `<lab name>` | Content |
+|---|---|
+| One folder per VM | Its configuration, disks and checkpoints |
+| `Bases` | Each base image, copied only once |
+| `hvlab-lab.json` | The description of the network: switches and NAT |
+
+!!! warning "The folder holds the passwords"
+    The notes of the VMs leave with them, passwords included: keep the folder as you would keep the lab itself. Passwords encrypted with DPAPI (**Settings > Security**) cannot be read on another PC.
+
+The confirmation tells what will not follow:
+
+- an **external switch** depends on a network card of this PC: it is not created again on the other one;
+- a VM with a **virtual TPM** does not start on the other PC without the certificates of this one.
 
 ## Import a blueprint
 
@@ -128,7 +166,7 @@ HV-LAB creates the NAT with the switch, or on an internal switch where the host 
 | `join` | Windows: join the domain of `domain` during setup | `false` |
 | `user` | Linux: the sudo user | `labadmin` |
 | `tags` | [Tags](virtual-machines.md#several-vms-at-once) of the VM, for example `["web", "prod"]` | None |
-| `commands` | Linux: [commands at first boot](linux.md), for example `["dnf -y install nginx"]`; each item is one line of the script | None |
+| `commands` | Linux: [commands at first boot](linux.md), for example `["dnf -y install nginx"]`. Windows: [commands after the setup](#windows-commands), for example `["Install-WindowsFeature Web-Server"]`. Each item is one line of the script. | None |
 
 The OS identifier is the part of the file name that follows `BASE_`, for example `WindowsServer2025Standard(DesktopExperience)` or `LinuxAlmaLinux`. A Windows VM is created as with [Create a VM](create-vm.md), a Linux VM as a [Linux clone](linux.md).
 
@@ -140,7 +178,8 @@ Tick **Controller** on a Windows Server VM with a static IP (`"domainController"
 2. starts it and waits for Windows setup to finish;
 3. installs AD DS and creates a new forest with its DNS server, through [PowerShell Direct](virtual-machines.md#automation-windows-guests);
 4. restarts it and waits until the domain answers;
-5. then creates the other VMs: the ones ticked **Member** join the domain on their first boot.
+5. runs its [commands](#windows-commands), if it has any;
+6. then creates the other VMs: the ones ticked **Member** join the domain on their first boot.
 
 Allow 10 to 15 minutes for a controller and its members. The other VMs of the lab use the controller as DNS server, unless their **DNS** field is filled in.
 
@@ -153,3 +192,29 @@ Allow 10 to 15 minutes for a controller and its members. The other VMs of the la
 With a controller, the lab password must follow the Windows rule: 8 characters or more, from 3 of these 4 kinds: uppercase, lowercase, digits, symbols.
 
 When the controller already exists, a new deployment that creates members checks its role first: it starts it if needed, promotes it if it is not one yet, then waits for the domain. A member already created without joining is left unchanged: delete it first, or join it by hand.
+
+## Windows commands
+
+The **commands after the setup** of a Windows VM are a PowerShell script that the deployment runs once, as administrator, when Windows is installed. For example, a web server:
+
+```powershell
+Install-WindowsFeature Web-Server -IncludeManagementTools
+Set-Content C:\inetpub\wwwroot\index.html 'Hello'
+```
+
+On the domain controller, they run after the promotion and before the members are created: that is where you create the organizational units and the users, including the unit the members go to.
+
+```powershell
+New-ADOrganizationalUnit -Name Sales
+$password = ConvertTo-SecureString 'Lab#2026' -AsPlainText -Force
+New-ADUser -Name alice -Path 'OU=Sales,DC=lab,DC=local' -AccountPassword $password -Enabled $true
+```
+
+- They go through [PowerShell Direct](virtual-machines.md#automation-windows-guests): the VM needs no network, except for what the script downloads.
+- The first error stops the script, and the error banner gives the reason. The other VMs of the lab go on; on the domain controller, it also stops the deployment, before the members are created.
+- Fix the commands, then deploy again: the plan shows the **Commands** line of this VM, and they start over from the beginning. Once they ended well, they are not run again.
+- A script can run for up to one hour. It must not restart the VM.
+- The whole output stays in the VM: `C:\ProgramData\HV-LAB\commands.log`. The script itself is deleted.
+
+!!! warning "Saved in clear"
+    The commands are written in clear in the blueprint: a password they contain can be read in the file.

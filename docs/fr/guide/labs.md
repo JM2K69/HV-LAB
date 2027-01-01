@@ -22,6 +22,7 @@ Ouvrez la page **Labs** dans le menu de gauche, ou avec le bouton **Labs** de la
     - **Contrôleur** et **Membre** pour une VM Windows, **Utilisateur** pour une VM Linux ;
     - **Étiquettes**, séparées par des virgules, écrites dans les notes de la VM ;
     - pour une VM Linux, les **commandes au premier démarrage**, un script `sh` gardé tel que vous l'écrivez ;
+    - pour une VM Windows, les **commandes après l'installation**, un script PowerShell (voir [Commandes Windows](#commandes-windows)) ;
     - les flèches changent l'ordre de création, la corbeille retire la VM ;
     - **Ajouter une VM** ajoute une ligne.
 6. Cliquez sur **Enregistrer**. Un lab non enregistré est signalé par **Modifications non enregistrées**, et HV-LAB demande avant de les abandonner.
@@ -44,6 +45,8 @@ Un brouillon peut être enregistré sans mot de passe ; seul le déploiement l'e
 
 Quand une ligne est **impossible**, rien n'est déployé : le bandeau d'erreur nomme chaque VM en cause et la raison. Déployer à nouveau le même lab crée seulement ce qui manque, par exemple une VM que vous avez supprimée. Si un déploiement s'arrête en cours de route, les VM déjà créées sont placées dans le groupe du lab : le déploiement suivant les reconnaît.
 
+Pendant le déploiement, un bandeau montre l'étape en cours, et la dernière réponse de la VM attendue. Tant que Windows s'installe, la VM n'accepte pas la connexion, et le bandeau le dit ; si cela dure plus de 10 minutes, vérifiez le mot de passe. **Annuler** arrête le déploiement dès que l'étape en cours est terminée ; l'installation et la promotion du contrôleur de domaine ne sont jamais coupées au milieu. Les VM déjà créées restent dans le lab : déployez à nouveau pour continuer, ou supprimez-les.
+
 ### Une VM du même nom existe déjà
 
 Quand une ligne est **nom déjà pris**, **Déployer** le signale avant de rien créer. HV-LAB ne recrée pas une VM qui existe : il la reprendrait telle quelle, avec son système, son mot de passe et son réseau. Si c'est une autre machine, la promotion du contrôleur ou la jonction au domaine échoue ensuite.
@@ -52,7 +55,20 @@ Quand une ligne est **nom déjà pris**, **Déployer** le signale avant de rien 
 - **Reprendre ces VM** : quand c'est bien la même machine, par exemple un lab déployé avant que HV-LAB ne range ses VM dans un groupe. Les VM reprises rejoignent le groupe du lab.
 
 !!! note "Les VM ne sont pas démarrées"
-    Seul le contrôleur de domaine reste démarré après le déploiement. Sélectionnez les VM du lab (le filtre **Groupe** les affiche), puis utilisez **Démarrer en séquence** : elles démarrent une à une, par ordre de nom. Voir [Plusieurs VM à la fois](virtual-machines.md#plusieurs-vm-a-la-fois).
+    Seuls le contrôleur de domaine et les VM Windows qui ont des commandes restent démarrés après le déploiement. Utilisez ensuite **Démarrer et vérifier**, ou **Démarrer en séquence** dans la page **Machines Virtuelles** (voir [Plusieurs VM à la fois](virtual-machines.md#plusieurs-vm-a-la-fois)).
+
+## Démarrer et vérifier
+
+La carte **État du lab** dit si le lab est utilisable. **Démarrer et vérifier** démarre ses VM, le contrôleur de domaine d'abord, puis affiche une ligne par VM :
+
+| VM | Ce qui est vérifié |
+|---|---|
+| Windows | L'installation est terminée, et la VM a l'adresse IP du blueprint |
+| Contrôleur de domaine | En plus : l'annuaire répond, et le partage SYSVOL est actif (sans lui, pas de stratégies de groupe) |
+| Membre du domaine | En plus : la VM a rejoint le domaine, et la relation d'approbation fonctionne |
+| Linux | Le signal de vie, et SSH qui répond depuis ce PC |
+
+Une VM qui vient d'être créée finit d'abord son installation : comptez jusqu'à 15 minutes. La vérification des VM Windows passe par [PowerShell Direct](virtual-machines.md#automatisation-invites-windows), avec le compte de leurs notes ou le mot de passe du lab : elle fonctionne même quand le réseau de la VM est en cause. **Annuler** arrête la vérification ; les VM démarrées restent allumées.
 
 ## Exporter des VM en blueprint
 
@@ -62,6 +78,28 @@ Quand une ligne est **nom déjà pris**, **Déployer** le signale avant de rien 
 - dans le menu **⋯** d'une ligne, ou son menu du clic droit : il exporte cette VM, ou les VM sélectionnées quand la ligne fait partie d'une sélection multiple.
 
 HV-LAB écrit `<dossier des VM>\Blueprints\<nom>.json`, nommé d'après le groupe des VM, sinon d'après le début commun de leurs noms ; un fichier existant n'est jamais écrasé (`<nom>-2.json`…). La page **Labs** s'ouvre ensuite sur ce lab : son commutateur, son NAT et, pour chaque VM, son image de base, sa mémoire, ses processeurs, son IP fixe et ses étiquettes. Renseignez le mot de passe avant de le déployer.
+
+## Emporter un lab
+
+**Emporter sur un autre PC…** copie un lab entier dans un dossier, à importer sur un autre PC avec [HVLab-Relink](relink.md#un-lab-emporte). Un blueprint ne fait que décrire le lab, et le recrée de zéro ; ici, les VM partent telles qu'elles sont, avec leurs points de contrôle.
+
+1. Éteignez les VM du lab (**Arrêter**). Une VM en pause ou enregistrée est refusée.
+2. Page **Machines Virtuelles** : sélectionnez-les, puis **Plus > Emporter sur un autre PC…**, et choisissez où copier : un disque externe ou un partage réseau. Un disque FAT32, limité à 4 Go par fichier, est refusé.
+3. Vérifiez la taille, puis **Copier**. Un bandeau montre la progression, et **Annuler** supprime le dossier commencé. Les VM ne peuvent pas démarrer pendant la copie, et le lab reste en place sur ce PC.
+
+| Dans le dossier `<nom du lab>` | Contenu |
+|---|---|
+| Un dossier par VM | Sa configuration, ses disques et ses points de contrôle |
+| `Bases` | Chaque image de base, copiée une seule fois |
+| `hvlab-lab.json` | La description du réseau : commutateurs et NAT |
+
+!!! warning "Le dossier contient les mots de passe"
+    Les notes des VM partent avec elles, mots de passe compris : gardez le dossier comme le lab lui-même. Des mots de passe chiffrés avec DPAPI (**Paramètres > Sécurité**) ne sont pas lisibles sur un autre PC.
+
+La confirmation signale ce qui ne suivra pas :
+
+- un **commutateur externe** dépend d'une carte réseau de ce PC : il n'est pas recréé sur l'autre ;
+- une VM avec un **TPM virtuel** ne démarre pas sur l'autre PC sans les certificats de celui-ci.
 
 ## Importer un blueprint
 
@@ -128,7 +166,7 @@ HV-LAB crée le NAT avec le commutateur, ou sur un commutateur interne où l'hô
 | `join` | Windows : rejoindre le domaine de `domain` pendant l'installation | `false` |
 | `user` | Linux : l'utilisateur sudo | `labadmin` |
 | `tags` | [Étiquettes](virtual-machines.md#plusieurs-vm-a-la-fois) de la VM, par exemple `["web", "prod"]` | Aucune |
-| `commands` | Linux : [commandes au premier démarrage](linux.md), par exemple `["dnf -y install nginx"]` ; chaque élément est une ligne du script | Aucune |
+| `commands` | Linux : [commandes au premier démarrage](linux.md), par exemple `["dnf -y install nginx"]`. Windows : [commandes après l'installation](#commandes-windows), par exemple `["Install-WindowsFeature Web-Server"]`. Chaque élément est une ligne du script. | Aucune |
 
 L'identifiant d'OS est la partie du nom de fichier qui suit `BASE_`, par exemple `WindowsServer2025Standard(DesktopExperience)` ou `LinuxAlmaLinux`. Une VM Windows est créée comme avec [Créer une VM](create-vm.md), une VM Linux comme un [clone Linux](linux.md).
 
@@ -140,7 +178,8 @@ Cochez **Contrôleur** sur une VM Windows Server en IP fixe (`"domainController"
 2. la démarre et attend la fin de l'installation de Windows ;
 3. installe AD DS et crée une nouvelle forêt avec son serveur DNS, par [PowerShell Direct](virtual-machines.md#automatisation-invites-windows) ;
 4. la redémarre et attend que le domaine réponde ;
-5. crée ensuite les autres VM : celles cochées **Membre** rejoignent le domaine à leur premier démarrage.
+5. exécute ses [commandes](#commandes-windows), s'il en a ;
+6. crée ensuite les autres VM : celles cochées **Membre** rejoignent le domaine à leur premier démarrage.
 
 Comptez 10 à 15 minutes pour un contrôleur et ses membres. Les autres VM du lab utilisent le contrôleur comme serveur DNS, sauf si leur champ **DNS** est rempli.
 
@@ -153,3 +192,29 @@ Comptez 10 à 15 minutes pour un contrôleur et ses membres. Les autres VM du la
 Avec un contrôleur, le mot de passe du lab doit respecter la règle de Windows : 8 caractères ou plus, avec 3 de ces 4 types : majuscules, minuscules, chiffres, symboles.
 
 Quand le contrôleur existe déjà, un nouveau déploiement qui crée des membres vérifie d'abord son rôle : il le démarre au besoin, le promeut s'il ne l'est pas encore, puis attend le domaine. Un membre déjà créé sans avoir joint le domaine reste inchangé : supprimez-le d'abord, ou joignez-le à la main.
+
+## Commandes Windows
+
+Les **commandes après l'installation** d'une VM Windows sont un script PowerShell que le déploiement exécute une fois, en administrateur, quand Windows est installé. Par exemple, un serveur web :
+
+```powershell
+Install-WindowsFeature Web-Server -IncludeManagementTools
+Set-Content C:\inetpub\wwwroot\index.html 'Bonjour'
+```
+
+Sur le contrôleur de domaine, elles passent après la promotion et avant la création des membres : c'est là que se créent les unités d'organisation et les utilisateurs, y compris l'unité où les membres sont rangés.
+
+```powershell
+New-ADOrganizationalUnit -Name Ventes
+$mdp = ConvertTo-SecureString 'Lab#2026' -AsPlainText -Force
+New-ADUser -Name alice -Path 'OU=Ventes,DC=lab,DC=local' -AccountPassword $mdp -Enabled $true
+```
+
+- Elles passent par [PowerShell Direct](virtual-machines.md#automatisation-invites-windows) : la VM n'a pas besoin de réseau, sauf pour ce que le script télécharge.
+- La première erreur arrête le script, et le bandeau d'erreur en donne la raison. Les autres VM du lab continuent ; sur le contrôleur de domaine, elle arrête aussi le déploiement, avant la création des membres.
+- Corrigez les commandes puis déployez à nouveau : le plan affiche la ligne **Commandes** de cette VM, et elles repartent du début. Une fois terminées, elles ne sont plus exécutées.
+- Un script peut durer jusqu'à une heure. Il ne doit pas redémarrer la VM.
+- Toute la sortie reste dans la VM : `C:\ProgramData\HV-LAB\commands.log`. Le script, lui, est effacé.
+
+!!! warning "Enregistrées en clair"
+    Les commandes sont écrites en clair dans le blueprint : un mot de passe qu'elles contiennent se lit dans le fichier.

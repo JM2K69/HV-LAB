@@ -29,7 +29,7 @@ public sealed partial class LabVmRow : ObservableObject
     [ObservableProperty] private string user = "labadmin";
     /// <summary>Comma-separated, as typed; the blueprint keeps a clean list.</summary>
     [ObservableProperty] private string tags = "";
-    /// <summary>Linux: the first-boot script, as typed.</summary>
+    /// <summary>The script run once, as typed: sh at the first boot (Linux), PowerShell by the deployment (Windows).</summary>
     [ObservableProperty] private string commands = "";
 
     /// <summary>Linux base (cloud-init: a sudo user) or Windows (unattend: can join the domain).</summary>
@@ -56,7 +56,7 @@ public sealed partial class LabVmRow : ObservableObject
         DomainController = IsWindows && DomainController,
         User = IsLinux && User.Trim().Length > 0 ? User.Trim() : null,
         Tags = VmNotes.ParseTags(Tags) is { Count: > 0 } list ? list.ToList() : null,
-        Commands = IsLinux && CloudInitGenerator.ParseCommands(Commands) is { Count: > 0 } run ? run.ToList() : null,
+        Commands = CloudInitGenerator.ParseCommands(Commands) is { Count: > 0 } run ? run.ToList() : null,
     };
 }
 
@@ -73,6 +73,9 @@ public partial class LabsViewModel(LabBlueprintService labs, IHyperVService hv, 
     public ObservableCollection<LabFile> Files { get; } = [];
     public ObservableCollection<LabVmRow> Vms { get; } = [];
     public ObservableCollection<LabPlanRow> Plan { get; } = [];
+    /// <summary>One line per VM after "Start and check".</summary>
+    public ObservableCollection<LabPlanRow> Checks { get; } = [];
+    public bool HasChecks => Checks.Count > 0;
     public ObservableCollection<string> SwitchNames { get; } = [];
     /// <summary>OS identifiers of the host's bases, as patterns (WindowsServer2025Standard*): newest version wins.</summary>
     public ObservableCollection<string> BasePatterns { get; } = [];
@@ -84,6 +87,43 @@ public partial class LabsViewModel(LabBlueprintService labs, IHyperVService hv, 
     [ObservableProperty] private string status = T("St_Ready");
     [ObservableProperty, NotifyPropertyChangedFor(nameof(HasSuccess))] private string successMessage = "";
     public bool HasSuccess => SuccessMessage.Length > 0;
+
+    // ── Long work on the lab (deployment, check): one at a time, with a Cancel button
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(IsIdle)), NotifyCanExecuteChangedFor(nameof(CancelWorkCommand))]
+    private bool isWorking;
+    public bool IsIdle => !IsWorking;
+    private CancellationTokenSource? _work;
+    private bool CanCancelWork => IsWorking && _work is { IsCancellationRequested: false };
+
+    /// <summary>
+    /// Runs <paramref name="work"/> with the progress banner; <paramref name="cancelled"/> is shown once the user
+    /// cancelled it and it has really stopped.
+    /// </summary>
+    private async Task WorkAsync(Func<IProgress<string>, CancellationToken, Task> work, string cancelled)
+    {
+        if (IsWorking) return;
+        using var cts = new CancellationTokenSource();
+        _work = cts;
+        IsLoading = IsWorking = true;
+        try { await work(new Progress<string>(line => { if (IsWorking && !cts.IsCancellationRequested) Status = line; }), cts.Token); }
+        catch (OperationCanceledException) when (cts.IsCancellationRequested) { ShowActionError(cancelled); }
+        catch (Exception ex) { ShowActionError(ex); }
+        finally
+        {
+            _work = null;
+            IsLoading = IsWorking = false;
+            Status = T("St_Ready");
+        }
+    }
+
+    /// <summary>Stops at the next safe point: a promotion under way ends first.</summary>
+    [RelayCommand(CanExecute = nameof(CanCancelWork))]
+    private void CancelWork()
+    {
+        _work?.Cancel();
+        Status = T("LABS_Cancelling");
+        CancelWorkCommand.NotifyCanExecuteChanged();
+    }
 
     // ── The lab being edited (null path = new, not saved yet)
     [ObservableProperty, NotifyPropertyChangedFor(nameof(HasEditor), nameof(HasNoEditor))] private bool editorOpen;
@@ -273,6 +313,7 @@ public partial class LabsViewModel(LabBlueprintService labs, IHyperVService hv, 
         foreach (var row in Vms) row.PropertyChanged -= Row_PropertyChanged;
         Vms.Clear();
         foreach (var vm in lab.Vms) AddRow(LabVmRow.From(vm));
+        ShowChecks([]);
         Plan.Clear();
         PlanChecked = false;
         IsDirty = path is null;
@@ -445,7 +486,8 @@ public partial class LabsViewModel(LabBlueprintService labs, IHyperVService hv, 
             Plan.Add(new LabPlanRow(s.Action, s.Kind switch
                                     {
                                         "switch" => T("LAB_Kind_switch"), "nat" => T("LAB_Kind_nat"),
-                                        "domain" => T("LAB_Kind_domain"), _ => T("LAB_Kind_vm"),
+                                        "domain" => T("LAB_Kind_domain"), "commands" => T("LAB_Kind_commands"),
+                                        _ => T("LAB_Kind_vm"),
                                     },
                                     s.Name, s.Detail));
         PlanChecked = true;
@@ -456,6 +498,7 @@ public partial class LabsViewModel(LabBlueprintService labs, IHyperVService hv, 
     [RelayCommand]
     private async Task DeployAsync()
     {
+        if (IsWorking) return;
         ClearActionError();
         SuccessMessage = "";
         var lab = ToBlueprint();
@@ -490,13 +533,44 @@ public partial class LabsViewModel(LabBlueprintService labs, IHyperVService hv, 
                 }
             }
             else if (!await dialogs.ConfirmAsync(T("LAB_DeployTitle", lab.Name), toCreate, T("LAB_Deploy"))) return;
-            await labs.DeployAsync(lab, new Progress<string>(line => Status = line));
-            Status = T("St_Ready");
-            SuccessMessage = T("LAB_Deployed", lab.Name);
-            await ShowPlanAsync(lab);
+            await WorkAsync(async (progress, ct) =>
+            {
+                await labs.DeployAsync(lab, progress, ct);
+                SuccessMessage = T("LAB_Deployed", lab.Name);
+            }, T("LABS_DeployCancelled", lab.Name));
+            // After a failure or a cancel too: what is left to create (an error here would hide the first one)
+            try { await ShowPlanAsync(lab); }
+            catch (Exception) when (HasError) { }
         }
         catch (Exception ex) { Status = T("St_Ready"); ShowActionError(ex); }
         finally { IsLoading = false; }
+    }
+
+    /// <summary>Starts the lab and shows whether each VM is ready (address, domain, services).</summary>
+    [RelayCommand]
+    private async Task CheckLabAsync()
+    {
+        if (IsWorking) return;
+        ClearActionError();
+        SuccessMessage = "";
+        ShowChecks([]);
+        var lab = ToBlueprint();
+        if (lab.Validate(requirePassword: false) is { } invalid) { ShowActionError(invalid); return; }
+        await WorkAsync(async (progress, ct) =>
+        {
+            var checks = await labs.CheckAsync(lab, progress, ct);
+            ShowChecks(checks);
+            var bad = checks.Where(c => c.Result != LabBlueprintService.Ready).Select(c => c.Vm).ToList();
+            if (bad.Count == 0) SuccessMessage = T("CHK_AllReady", lab.Name, checks.Count);
+            else ShowActionError(T("CHK_NotReady", bad.Count, checks.Count, string.Join(", ", bad)));
+        }, T("CHK_Cancelled"));
+    }
+
+    private void ShowChecks(IReadOnlyList<LabCheck> checks)
+    {
+        Checks.Clear();
+        foreach (var c in checks) Checks.Add(new LabPlanRow(c.Result, T("LAB_Kind_vm"), c.Vm, c.Detail));
+        OnPropertyChanged(nameof(HasChecks));
     }
 
     [RelayCommand]

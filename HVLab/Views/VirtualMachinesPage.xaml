@@ -110,6 +110,20 @@
                 </InfoBar.ActionButton>
             </InfoBar>
 
+            <!-- A lab being copied to a folder, for another PC -->
+            <InfoBar Severity="Informational" IsClosable="False" IsOpen="{x:Bind ViewModel.Carry.IsRunning, Mode=OneWay}"
+                     Message="{x:Bind ViewModel.Carry.Status, Mode=OneWay}">
+                <InfoBar.ActionButton>
+                    <Button Command="{x:Bind ViewModel.Carry.CancelCommand}"
+                            Content="{Binding [LABS_Cancel], Source={StaticResource Loc}}"/>
+                </InfoBar.ActionButton>
+            </InfoBar>
+            <InfoBar Severity="Success" IsOpen="{x:Bind ViewModel.Carry.HasResult, Mode=OneWay}"
+                     CloseButtonCommand="{x:Bind ViewModel.Carry.DismissCommand}" Message="{x:Bind ViewModel.Carry.Result, Mode=OneWay}"/>
+            <InfoBar Severity="Error" IsOpen="{x:Bind ViewModel.Carry.HasError, Mode=OneWay}"
+                     CloseButtonCommand="{x:Bind ViewModel.Carry.DismissCommand}"
+                     Title="{Binding [Err_Title], Source={StaticResource Loc}}" Message="{x:Bind ViewModel.Carry.Error, Mode=OneWay}"/>
+
             <!-- Several VMs selected: the same action on all of them -->
             <Border Visibility="{x:Bind ViewModel.HasMultiSelection, Mode=OneWay,
                                   Converter={StaticResource BoolToVisibilityConverter}}"
@@ -140,9 +154,7 @@
                             <TextBlock Text="{Binding [VM_BulkSequence], Source={StaticResource Loc}}"/>
                         </StackPanel>
                     </Button>
-                    <Button Command="{x:Bind ViewModel.ExportBlueprintCommand}"
-                            ToolTipService.ToolTip="{Binding [LAB_ExportTip], Source={StaticResource Loc}}"
-                            Content="{Binding [LAB_Export], Source={StaticResource Loc}}"/>
+
                     <Button Command="{x:Bind ViewModel.CheckpointSelectedCommand}"
                             ToolTipService.ToolTip="{Binding [VM_LabCheckpointTip], Source={StaticResource Loc}}">
                         <StackPanel Orientation="Horizontal" Spacing="6">
@@ -150,13 +162,34 @@
                             <TextBlock Text="{Binding [VM_BulkCheckpoint], Source={StaticResource Loc}}"/>
                         </StackPanel>
                     </Button>
-                    <Button Command="{x:Bind ViewModel.GroupSelectedCommand}"
-                            Content="{Binding [VM_BulkGroup], Source={StaticResource Loc}}"/>
-                    <Button Command="{x:Bind ViewModel.TagSelectedCommand}"
-                            ToolTipService.ToolTip="{Binding [VM_TagsTip], Source={StaticResource Loc}}"
-                            Content="{Binding [VM_Tags], Source={StaticResource Loc}}"/>
-                    <Button Command="{x:Bind ViewModel.UngroupSelectedCommand}"
-                            Content="{Binding [VM_BulkUngroup], Source={StaticResource Loc}}"/>
+                    <Button Command="{x:Bind ViewModel.RestoreSelectedCommand}"
+                            ToolTipService.ToolTip="{Binding [VM_LabRestoreTip], Source={StaticResource Loc}}">
+                        <StackPanel Orientation="Horizontal" Spacing="6">
+                            <FontIcon Glyph="&#xE777;" FontSize="12"/>
+                            <TextBlock Text="{Binding [VM_BulkRestore], Source={StaticResource Loc}}"/>
+                        </StackPanel>
+                    </Button>
+                    <!-- The rest in a menu: the bar stays readable at the minimum width -->
+                    <DropDownButton Content="{Binding [VM_BulkMore], Source={StaticResource Loc}}">
+                        <DropDownButton.Flyout>
+                            <MenuFlyout>
+                                <MenuFlyoutItem Command="{x:Bind ViewModel.GroupSelectedCommand}"
+                                                Text="{Binding [VM_BulkGroup], Source={StaticResource Loc}}"/>
+                                <MenuFlyoutItem Command="{x:Bind ViewModel.UngroupSelectedCommand}"
+                                                Text="{Binding [VM_BulkUngroup], Source={StaticResource Loc}}"/>
+                                <MenuFlyoutItem Command="{x:Bind ViewModel.TagSelectedCommand}"
+                                                ToolTipService.ToolTip="{Binding [VM_TagsTip], Source={StaticResource Loc}}"
+                                                Text="{Binding [VM_Tags], Source={StaticResource Loc}}"/>
+                                <MenuFlyoutSeparator/>
+                                <MenuFlyoutItem Command="{x:Bind ViewModel.ExportBlueprintCommand}"
+                                                ToolTipService.ToolTip="{Binding [LAB_ExportTip], Source={StaticResource Loc}}"
+                                                Text="{Binding [LAB_Export], Source={StaticResource Loc}}"/>
+                                <MenuFlyoutItem Click="CarrySelected_Click"
+                                                ToolTipService.ToolTip="{Binding [PKG_Tip], Source={StaticResource Loc}}"
+                                                Text="{Binding [PKG_Carry], Source={StaticResource Loc}}"/>
+                            </MenuFlyout>
+                        </DropDownButton.Flyout>
+                    </DropDownButton>
                     <Button Command="{x:Bind ViewModel.RemoveSelectedCommand}">
                         <StackPanel Orientation="Horizontal" Spacing="6">
                             <FontIcon Glyph="&#xE74D;" FontSize="12"/>
@@ -331,6 +364,10 @@
                                         <MenuFlyoutItem Text="{Binding [LAB_Export], Source={StaticResource Loc}}" Tag="{x:Bind}"
                                                         Click="ExportBlueprint_Click">
                                             <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE81E;"/></MenuFlyoutItem.Icon>
+                                        </MenuFlyoutItem>
+                                        <MenuFlyoutItem Text="{Binding [PKG_Carry], Source={StaticResource Loc}}" Tag="{x:Bind}"
+                                                        Click="Carry_Click">
+                                            <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE8DE;"/></MenuFlyoutItem.Icon>
                                         </MenuFlyoutItem>
                                         <MenuFlyoutItem Text="{Binding [VM_Tags], Source={StaticResource Loc}}" Tag="{x:Bind}"
                                                         Click="Tags_Click">

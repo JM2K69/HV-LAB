@@ -110,13 +110,13 @@ public class CloudInitTests
         lab.Vms[0].Commands = ["echo \u0007"];
         Assert.StartsWith(LocalizationService.T("Val_LinuxCommands"), lab.Validate());
 
-        // The Labs editor: one command per line, Linux only
+        // The Labs editor: one command per line (sh for Linux, PowerShell for Windows)
         var row = LabVmRow.From(new LabVm { Name = "WEB01", Base = "LinuxAlma*", Commands = ["a", "b"] });
         Assert.Equal($"a{Environment.NewLine}b", row.Commands);
         Assert.Equal(["a", "b"], row.ToVm().Commands);
         row.Commands = "# web\rif a; then\r  b\rfi";   // edited in the page: the text box separates lines with \r
         Assert.Equal(["# web", "if a; then", "  b", "fi"], row.ToVm().Commands);
-        row.Base = "WindowsServer2025*";
+        row.Commands = " \r\n# nothing";
         Assert.Null(row.ToVm().Commands);
     }
 

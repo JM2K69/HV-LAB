@@ -58,6 +58,7 @@ public class GeneratedScriptTests
         await Run("set settings",      () => hv.SetVmSettingsAsync(id, before, after));
         await Run("set notes",         () => hv.SetNotesAsync(id, VmNotes.WithTags(notes, ["web'x", "$(y)"])));
         await Run("group",             () => hv.AddToGroupAsync("G'1 $(x)", [id, Name]));
+        await Run("lab files",         () => new LabPackageService(runner, hv, nat).PlanAsync("AD", [new() { Id = id }, new() { Id = "a'b $(x)" }]));
         await Run("ungroup",           () => hv.RemoveFromGroupsAsync([id, Name]));
         await Run("external switch",   () => hv.CreateExternalSwitchAsync(Switch, "Ethernet 'x'", 10));
         await Run("internal switch",   () => hv.CreateInternalSwitchAsync(Switch, 20));

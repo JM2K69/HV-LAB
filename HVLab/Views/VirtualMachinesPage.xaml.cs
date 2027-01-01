@@ -1,4 +1,5 @@
-﻿using HVLab.Models;
+﻿using HVLab.Helpers;
+using HVLab.Models;
 using HVLab.Services;
 using HVLab.ViewModels;
 using Microsoft.UI.Dispatching;
@@ -32,20 +33,35 @@ public sealed partial class VirtualMachinesPage : Page
 
     private void Labs_Click(object sender, RoutedEventArgs e) => App.MainAppWindow?.NavigateTo("labs");
 
+    /// <summary>The VM of a row menu, or the whole selection when the row is part of it.</summary>
+    private List<VirtualMachine> SelectionOr(VirtualMachine vm)
+    {
+        var selected = VmList.SelectedItems.OfType<VirtualMachine>().ToList();
+        return selected.Contains(vm) && selected.Count > 1 ? selected : [vm];
+    }
+
     /// <summary>Row menu: one VM (or the VMs selected with it) as a blueprint.</summary>
     private async void ExportBlueprint_Click(object sender, RoutedEventArgs e)
     {
-        if (VmOf(sender) is not { } vm) return;
-        var selected = VmList.SelectedItems.OfType<VirtualMachine>().ToList();
-        await ViewModel.ExportBlueprintAsync(selected.Contains(vm) && selected.Count > 1 ? selected : [vm]);
+        if (VmOf(sender) is { } vm) await ViewModel.ExportBlueprintAsync(SelectionOr(vm));
     }
+
+    /// <summary>Row menu and bulk menu: the VMs, their base and their network in a folder, for another PC.</summary>
+    private async void Carry_Click(object sender, RoutedEventArgs e)
+    {
+        if (VmOf(sender) is { } vm) await ViewModel.CarryAsync(SelectionOr(vm), PickCarryFolder);
+    }
+
+    private async void CarrySelected_Click(object sender, RoutedEventArgs e)
+        => await ViewModel.CarryAsync(VmList.SelectedItems.OfType<VirtualMachine>().ToList(), PickCarryFolder);
+
+    private static string? PickCarryFolder()
+        => Win32FolderPicker.Pick(WinRT.Interop.WindowNative.GetWindowHandle(App.MainAppWindow), LocalizationService.T("PKG_PickFolder"));
 
     /// <summary>Tags of the row's VM, or of the selection when the row is part of it.</summary>
     private async void Tags_Click(object sender, RoutedEventArgs e)
     {
-        if (VmOf(sender) is not { } vm) return;
-        var selected = VmList.SelectedItems.OfType<VirtualMachine>().ToList();
-        await ViewModel.EditTagsAsync(selected.Contains(vm) && selected.Count > 1 ? selected : [vm]);
+        if (VmOf(sender) is { } vm) await ViewModel.EditTagsAsync(SelectionOr(vm));
     }
 
     private void Search_Invoked(KeyboardAccelerator sender, KeyboardAcceleratorInvokedEventArgs args)

@@ -34,7 +34,7 @@ public static class LabDisplay
     public static string PlanGlyph(string action) => action switch
     {
         "create" => "",   // add
-        "exists" => "",   // check mark
+        "exists" or "ready" => "",   // check mark
         "conflict" or "warning" => "", // warning: a namesake VM outside the lab
         _        => "",   // error
     };
@@ -44,6 +44,7 @@ public static class LabDisplay
         {
             "create" => "AccentTextFillColorPrimaryBrush",
             "exists" => "TextFillColorSecondaryBrush",
+            "ready"  => "SystemFillColorSuccessBrush",
             "conflict" or "warning" => "SystemFillColorCautionBrush",
             _        => "SystemFillColorCriticalBrush",
         }];
@@ -54,6 +55,8 @@ public static class LabDisplay
         "exists" => "LABS_PlanExists",
         "conflict" => "LABS_PlanConflict",
         "warning"  => "LABS_PlanWarning",
+        "ready"    => "CHK_Ready",
+        "failed"   => "CHK_Failed",
         _        => "LABS_PlanMissing",
     }];
 

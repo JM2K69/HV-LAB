@@ -7,10 +7,10 @@ namespace HVLab.Services;
 /// <summary>Disk chains and VM import, for HVLab-Relink (a separate executable: HV-LAB itself imports no VM).</summary>
 public interface IVmRelinkService
 {
-    /// <summary>The disks under <paramref name="folder"/> whose parent file is missing.</summary>
+    /// <summary>The disks under <paramref name="folder"/> whose parent file is missing, or is another disk of that name.</summary>
     Task<List<BrokenLink>> FindBrokenLinksInFolderAsync(string folder);
 
-    /// <summary>The disks of the registered VMs (checkpoints included) whose parent file is missing.</summary>
+    /// <summary>The disks of the registered VMs (checkpoints included) whose parent file is missing, or is another disk of that name.</summary>
     Task<List<BrokenLink>> FindBrokenLinksOfRegisteredVmsAsync();
 
     /// <summary>The VM configurations under <paramref name="folder"/>, checked by Compare-VM (nothing is imported).</summary>
@@ -30,8 +30,8 @@ public interface IVmRelinkService
 
     /// <summary>
     /// Registers the VM in place (Import-VM, same identifier): a network card whose switch is missing is connected to
-    /// <paramref name="switchName"/> or disconnected, a missing ISO is ejected, a disk that moved is taken from
-    /// <paramref name="folder"/> by its file name. Returns the name of the imported VM.
+    /// <paramref name="switchName"/> or disconnected, a missing ISO is ejected, a disk that is not in
+    /// <paramref name="folder"/> is taken from there by its file name. Returns the name of the imported VM.
     /// </summary>
     Task<string> ImportAsync(string configPath, string folder, string? switchName);
 }
@@ -47,25 +47,44 @@ public sealed class VmRelinkService(IPowerShellRunner ps) : IVmRelinkService
 
     /// <summary>
     /// Looks for the missing parent by its file name: in each folder of <paramref name="roots"/> in turn (sub-folders
-    /// included), the first folder that has it wins. Two files of that name in the same folder are ambiguous: none is
-    /// chosen. Hyper-V checks the identity of the chosen file when the link is made.
+    /// included), the first folder that has it wins. A file of that name that is another disk is left out (see
+    /// <see cref="VhdxIdentity"/>). When the files cannot tell (.vhd), two of that name in the same folder are
+    /// ambiguous: none is chosen, and Hyper-V checks a single one when the link is made. A base that was renamed is
+    /// found last, by its identity alone.
     /// </summary>
     public static LinkRepair Plan(BrokenLink link, IReadOnlyList<string> roots)
     {
-        var name = Path.GetFileName(link.MissingParent);
+        var name   = Path.GetFileName(link.MissingParent);
+        var others = new List<string>();
         foreach (var root in roots)
         {
-            var found = FindByName(name, root, link.Disk);
-            if (found.Count == 1) return new LinkRepair(link, found[0], found);
-            if (found.Count > 1) return new LinkRepair(link, null, found);
+            var found = FindByName(name, root, link.Disk).ToLookup(f => VhdxIdentity.IsParentOf(f, link.Disk) switch { true => 1, false => -1, _ => 0 });
+            if (found[1].FirstOrDefault() is { } right) return new LinkRepair(link, right, [right]);
+            others.AddRange(found[-1]);
+            var unknown = found[0].ToList();
+            if (unknown.Count > 0) return new LinkRepair(link, unknown.Count == 1 ? unknown[0] : null, unknown) { OtherDisks = others };
         }
-        return new LinkRepair(link, null, []);
+        return roots.Select(r => FindRenamed(link.Disk, r)).FirstOrDefault(f => f is not null) is { } renamed
+            ? new LinkRepair(link, renamed, [renamed])
+            : new LinkRepair(link, null, []) { OtherDisks = others };
     }
+
+    /// <summary>
+    /// The base <paramref name="disk"/> was made from, whatever its name. Only disks without a parent are looked at: a
+    /// differencing disk nobody wrote to yet has the identifier of its base.
+    /// </summary>
+    private static string? FindRenamed(string disk, string root)
+        => VhdxIdentity.Read(disk)?.Parent is { } wanted
+            ? Find("*.vhdx", root, disk).FirstOrDefault(f => VhdxIdentity.Read(f) is { Parent: null } id && id.Data == wanted)
+            : null;
 
     /// <summary>The files named <paramref name="fileName"/> under <paramref name="root"/>; links are never followed.</summary>
     internal static List<string> FindByName(string fileName, string root, string? exclude = null)
+        => string.IsNullOrEmpty(fileName) || fileName.IndexOfAny(['*', '?']) >= 0 ? [] : Find(fileName, root, exclude);
+
+    private static List<string> Find(string pattern, string root, string? exclude)
     {
-        if (string.IsNullOrEmpty(fileName) || fileName.IndexOfAny(['*', '?']) >= 0 || !Directory.Exists(root)) return [];
+        if (!Directory.Exists(root)) return [];
         var options = new EnumerationOptions
         {
             RecurseSubdirectories = true,
@@ -76,7 +95,7 @@ public sealed class VmRelinkService(IPowerShellRunner ps) : IVmRelinkService
         };
         try
         {
-            return Directory.EnumerateFiles(root, fileName, options)
+            return Directory.EnumerateFiles(root, pattern, options)
                             .Where(f => exclude is null || !string.Equals(Path.GetFullPath(f), Path.GetFullPath(exclude), StringComparison.OrdinalIgnoreCase))
                             .Order(StringComparer.OrdinalIgnoreCase)
                             .ToList();
@@ -91,16 +110,32 @@ public sealed class VmRelinkService(IPowerShellRunner ps) : IVmRelinkService
     public static bool CanImport(RecoveredVm vm, IEnumerable<LinkRepair> repairs, string folder)
         => !vm.AlreadyRegistered
            && vm.Issues.All(i => i.Kind != VmIssueKind.Other)
-           && vm.Issues.Where(i => i.Kind == VmIssueKind.Disk).All(i => MovedDisk(i, folder) is not null)
+           && vm.Issues.Where(i => i.Kind == VmIssueKind.Disk).All(i => MovedDisk(i, vm, folder) is not null)
            && repairs.Where(r => IsUnder(r.Link.Disk, vm.Folder)).All(r => r.Found);
 
-    /// <summary>The file a moved disk of the VM is taken from: the only one of its name in the recovered folder.</summary>
-    public static string? MovedDisk(VmIssue issue, string folder)
+    /// <summary>
+    /// The file a moved disk of the VM is taken from: the only one of its name in the folder of the VM, else in the
+    /// whole recovered folder (two VMs of a lab may each have a data.vhdx).
+    /// </summary>
+    public static string? MovedDisk(VmIssue issue, RecoveredVm vm, string folder)
     {
         if (issue.Kind != VmIssueKind.Disk || string.IsNullOrEmpty(issue.Path)) return null;
-        var found = FindByName(Path.GetFileName(issue.Path), folder);
+        var name  = Path.GetFileName(issue.Path);
+        var found = FindByName(name, vm.Folder);
+        if (found.Count == 0) found = FindByName(name, folder);
         return found.Count == 1 ? found[0] : null;
     }
+
+    /// <summary>
+    /// Keeps the links to repair: the parent is missing, or the file there is not the disk this one was made from. A
+    /// link Hyper-V could not read (no parent given) is completed with what the disk itself says.
+    /// </summary>
+    internal static List<BrokenLink> Broken(IEnumerable<BrokenLink> links)
+        => links.Select(l => l.MissingParent.Length > 0 ? l : l with { MissingParent = VhdxIdentity.Read(l.Disk)?.ParentPath ?? "" })
+                .Where(l => l.MissingParent.Length > 0)
+                .Select(l => l with { WrongParent = VhdxIdentity.IsParentOf(l.MissingParent, l.Disk) == false })
+                .Where(l => l.WrongParent || !File.Exists(l.MissingParent))
+                .ToList();
 
     internal static bool IsUnder(string path, string folder)
         => folder.Length > 0
@@ -145,13 +180,11 @@ public sealed class VmRelinkService(IPowerShellRunner ps) : IVmRelinkService
             $out = foreach ($f in @(Get-ChildItem -LiteralPath '{{Esc(folder)}}' -Recurse -File -ErrorAction SilentlyContinue |
                                     Where-Object { @('.vhdx', '.avhdx', '.vhd', '.avhd') -contains $_.Extension.ToLowerInvariant() })) {
                 $vhd = Get-VHD -Path $f.FullName -ErrorAction SilentlyContinue
-                if ($vhd -and $vhd.ParentPath -and -not (Test-Path -LiteralPath $vhd.ParentPath)) {
-                    [PSCustomObject]@{ Disk = $f.FullName; Parent = $vhd.ParentPath }
-                }
+                if (-not $vhd -or $vhd.ParentPath) { [PSCustomObject]@{ Disk = $f.FullName; Parent = "$($vhd.ParentPath)" } }
             }
             ConvertTo-Json -InputObject @($out) -Compress
             """;
-        return ParseLinks(await ps.RunAsync(script, timeout: LongScript));
+        return Broken(ParseLinks(await ps.RunAsync(script, timeout: LongScript)));
     }
 
     public async Task<List<BrokenLink>> FindBrokenLinksOfRegisteredVmsAsync()
@@ -167,23 +200,46 @@ public sealed class VmRelinkService(IPowerShellRunner ps) : IVmRelinkService
                     while ($p -and -not $seen.ContainsKey($p.ToLowerInvariant())) {
                         $seen[$p.ToLowerInvariant()] = $true
                         if (-not (Test-Path -LiteralPath $p)) { break }
-                        $parent = (Get-VHD -Path $p -ErrorAction SilentlyContinue).ParentPath
-                        if ($parent -and -not (Test-Path -LiteralPath $parent)) {
-                            [PSCustomObject]@{ Disk = $p; Parent = $parent; Vm = $vm.Name; State = "$($vm.State)" }
-                            break
-                        }
+                        $vhd = Get-VHD -Path $p -ErrorAction SilentlyContinue
+                        $parent = "$($vhd.ParentPath)"
+                        if (-not $vhd -or $parent) { [PSCustomObject]@{ Disk = $p; Parent = $parent; Vm = $vm.Name; State = "$($vm.State)" } }
                         $p = $parent
                     }
                 }
             }
             ConvertTo-Json -InputObject @($out) -Compress
             """;
-        return ParseLinks(await ps.RunAsync(script, timeout: LongScript));
+        return Broken(ParseLinks(await ps.RunAsync(script, timeout: LongScript)));
     }
+
+    /// <summary>
+    /// PowerShell functions shared by the analysis and the import. Find-RelinkDisk: the file a disk is taken from, as
+    /// <see cref="MovedDisk"/> does. Get-RelinkStray: the drives of the VM (checkpoints included) whose file exists on
+    /// this host outside the recovered folder, while the folder has one of that name: Hyper-V reports nothing, and the
+    /// VM would take the disk of a namesake.
+    /// </summary>
+    private const string DiskFunctions = """
+        function Find-RelinkDisk([string]$path, [string]$vmFolder, [string]$folder) {
+            $name = Split-Path -Leaf $path
+            foreach ($root in @($vmFolder, $folder)) {
+                $found = @(Get-ChildItem -LiteralPath $root -Recurse -File -ErrorAction SilentlyContinue | Where-Object { $_.Name -ieq $name })
+                if ($found.Count -eq 1) { return $found[0].FullName }
+                if ($found.Count) { return }
+            }
+        }
+        function Get-RelinkStray($vm, [string]$vmFolder, [string]$folder) {
+            $inside = $folder.TrimEnd('\') + '\'
+            @(@(Get-VMHardDiskDrive -VM $vm -ErrorAction SilentlyContinue) +
+              @(Get-VMSnapshot -VM $vm -ErrorAction SilentlyContinue | Get-VMHardDiskDrive -ErrorAction SilentlyContinue)) |
+                Where-Object { $_.Path -and -not $_.Path.StartsWith($inside, [StringComparison]::OrdinalIgnoreCase) -and
+                               (Test-Path -LiteralPath $_.Path) -and (Find-RelinkDisk $_.Path $vmFolder $folder) }
+        }
+        """;
 
     /// <summary>
     /// PowerShell function shared by the analysis and the import: what an incompatibility of a compatibility report is
     /// about (see <see cref="VmIssueKind"/>). Found by probing Hyper-V:
+    /// - a missing switch is named only in the message, between quotes.
     /// - 40046: the VM group of the VM is missing, and the import fails until it exists. Its name and ID are only in the
     ///   message; New-VMGroup -Id recreates it, and the VM goes back in it.
     /// - a checkpoint whose memory was saved on another processor is named in the message; Remove-VMSavedState -VMSnapshot
@@ -193,13 +249,13 @@ public sealed class VmRelinkService(IPowerShellRunner ps) : IVmRelinkService
         function Get-RelinkIssue($i, $report) {
             $m = "$($i.Message)"
             $path = if ($i.Source -and $i.Source.PSObject.Properties['Path']) { "$($i.Source.Path)" } else { '' }
-            if ($i.Source -is [Microsoft.HyperV.PowerShell.VMNetworkAdapter]) { return [PSCustomObject]@{ Kind = 'Network'; Message = $m; Path = '' } }
+            $quoted = [regex]::Match($m, "['""‘’“”«]\s*([^'""‘’“”»]+?)\s*['""‘’“”»]").Groups[1].Value
+            if ($i.Source -is [Microsoft.HyperV.PowerShell.VMNetworkAdapter]) { return [PSCustomObject]@{ Kind = 'Network'; Message = $m; Path = $quoted } }
             if ($i.Source -is [Microsoft.HyperV.PowerShell.HardDiskDrive]) { return [PSCustomObject]@{ Kind = 'Disk'; Message = $m; Path = $path } }
             if ($i.Source -is [Microsoft.HyperV.PowerShell.DvdDrive]) { return [PSCustomObject]@{ Kind = 'Dvd'; Message = $m; Path = $path } }
             if ($i.MessageId -eq 40046) {
                 $guid = [regex]::Match($m, '[0-9A-Fa-f]{8}(-[0-9A-Fa-f]{4}){3}-[0-9A-Fa-f]{12}').Value
-                $name = [regex]::Match($m, "['""‘’“”«]\s*([^'""‘’“”»]+?)\s*['""‘’“”»]").Groups[1].Value
-                if ($guid) { return [PSCustomObject]@{ Kind = 'Group'; Message = $(if ($name) { $name } else { $guid }); Path = $guid } }
+                if ($guid) { return [PSCustomObject]@{ Kind = 'Group'; Message = $(if ($quoted) { $quoted } else { $guid }); Path = $guid } }
             }
             $snap = @(Get-VMSnapshot -VM $report.VM -ErrorAction SilentlyContinue |
                       Where-Object { "$($_.State)" -eq 'Saved' -and $_.Name.Length -ge 4 -and $m.Contains($_.Name) } |
@@ -214,9 +270,11 @@ public sealed class VmRelinkService(IPowerShellRunner ps) : IVmRelinkService
         var script = $$"""
             Import-Module Hyper-V -ErrorAction Stop
             {{ClassifyFunction}}
+            {{DiskFunctions}}
+            $folder = '{{Esc(folder)}}'
             $registered = @{}
             foreach ($v in @(Get-VM)) { $registered["$($v.Id)".ToLowerInvariant()] = $true }
-            $configs = @(Get-ChildItem -LiteralPath '{{Esc(folder)}}' -Recurse -File -Filter *.vmcx -ErrorAction SilentlyContinue |
+            $configs = @(Get-ChildItem -LiteralPath $folder -Recurse -File -Filter *.vmcx -ErrorAction SilentlyContinue |
                          Where-Object { $_.Directory.Name -eq 'Virtual Machines' })
             $out = foreach ($cfg in $configs) {
                 $id = [IO.Path]::GetFileNameWithoutExtension($cfg.Name)
@@ -228,6 +286,9 @@ public sealed class VmRelinkService(IPowerShellRunner ps) : IVmRelinkService
                         $report = Compare-VM -Path $cfg.FullName -Register -ErrorAction Stop
                         $name = $report.VM.Name
                         foreach ($i in @($report.Incompatibilities)) { $issues.Add((Get-RelinkIssue $i $report)) }
+                        foreach ($d in @(Get-RelinkStray $report.VM $cfg.Directory.Parent.FullName $folder)) {
+                            $issues.Add([PSCustomObject]@{ Kind = 'Disk'; Message = ''; Path = $d.Path })
+                        }
                     } catch {
                         $issues.Add([PSCustomObject]@{ Kind = 'Other'; Message = $_.Exception.Message; Path = '' })
                     }
@@ -282,7 +343,10 @@ public sealed class VmRelinkService(IPowerShellRunner ps) : IVmRelinkService
         var script = $$"""
             Import-Module Hyper-V -ErrorAction Stop
             {{ClassifyFunction}}
+            {{DiskFunctions}}
             {{HyperVService.GroupFunctions}}
+            $folder   = '{{Esc(folder)}}'
+            $vmFolder = Split-Path -Parent (Split-Path -Parent '{{Esc(configPath)}}')
             $report  = Compare-VM -Path '{{Esc(configPath)}}' -Register -ErrorAction Stop
             $created = @()   # groups recreated here: removed again if the import fails
             $merge   = @()   # recreated groups to fold into a group of the same name this host already has
@@ -291,15 +355,18 @@ public sealed class VmRelinkService(IPowerShellRunner ps) : IVmRelinkService
                 foreach ($i in @($report.Incompatibilities)) {
                     $issue = Get-RelinkIssue $i $report
                     switch ($issue.Kind) {
-                        'Network' { {{network}} }
+                        'Network' {
+                            # The switch it had, when this host has it (the lab network was just created); else the choice made
+                            if ($issue.Path -and @(Get-VMSwitch | Where-Object Name -eq $issue.Path).Count -eq 1) {
+                                Connect-VMNetworkAdapter -VMNetworkAdapter $i.Source -SwitchName $issue.Path -ErrorAction Stop
+                            } else { {{network}} }
+                        }
                         'Dvd'     { Set-VMDvdDrive -VMDvdDrive $i.Source -Path $null -ErrorAction Stop }
                         'Disk' {
                             if ($i.Source.Path) {
-                                $name  = Split-Path -Leaf $i.Source.Path
-                                $found = @(Get-ChildItem -LiteralPath '{{Esc(folder)}}' -Recurse -File -ErrorAction SilentlyContinue |
-                                           Where-Object { $_.Name -ieq $name })
-                                if ($found.Count -ne 1) { throw "##RLK_ErrDiskNotFound|$($i.Source.Path)" }
-                                Set-VMHardDiskDrive -VMHardDiskDrive $i.Source -Path $found[0].FullName -ErrorAction Stop
+                                $own = Find-RelinkDisk $i.Source.Path $vmFolder $folder
+                                if (-not $own) { throw "##RLK_ErrDiskNotFound|$($i.Source.Path)" }
+                                Set-VMHardDiskDrive -VMHardDiskDrive $i.Source -Path $own -ErrorAction Stop
                             }
                         }
                         'Group' {
@@ -318,6 +385,9 @@ public sealed class VmRelinkService(IPowerShellRunner ps) : IVmRelinkService
                             }
                         }
                     }
+                }
+                foreach ($d in @(Get-RelinkStray $report.VM $vmFolder $folder)) {
+                    Set-VMHardDiskDrive -VMHardDiskDrive $d -Path (Find-RelinkDisk $d.Path $vmFolder $folder) -ErrorAction Stop
                 }
                 $report = Compare-VM -CompatibilityReport $report -ErrorAction Stop
                 $left = @($report.Incompatibilities | ForEach-Object { "$($_.Message)" } | Select-Object -Unique)
@@ -358,7 +428,7 @@ public sealed class VmRelinkService(IPowerShellRunner ps) : IVmRelinkService
             .Select(e => new BrokenLink(Str(e, "Disk"), Str(e, "Parent"),
                                         Str(e, "Vm") is { Length: > 0 } vm ? vm : null,
                                         Str(e, "State") is { Length: > 0 } st ? st : null))
-            .Where(l => l.Disk.Length > 0 && l.MissingParent.Length > 0)
+            .Where(l => l.Disk.Length > 0)
             .ToList();
     }
 

@@ -178,7 +178,8 @@ public partial class HyperVService(IPowerShellRunner ps, IHyperVWmi? wmi = null)
     /// Runs a script in a Windows guest through PowerShell Direct (VMBus: no network, no firewall rule needed).
     /// The account, the password and the script reach PowerShell as base64 literals: no quoting issue, nothing on disk.
     /// </summary>
-    public async Task<string> InvokeInGuestAsync(string vmId, string account, string password, string script)
+    public async Task<string> InvokeInGuestAsync(string vmId, string account, string password, string script,
+                                                 TimeSpan? timeout = null, CancellationToken ct = default)
     {
         var output = await RunScriptAsync($$"""
             Import-Module Hyper-V -ErrorAction Stop
@@ -186,8 +187,15 @@ public partial class HyperVService(IPowerShellRunner ps, IHyperVWmi? wmi = null)
             $pass = ConvertTo-SecureString ({{PsLiteral(password)}}) -AsPlainText -Force
             $cred = New-Object System.Management.Automation.PSCredential (({{PsLiteral(account)}}), $pass)
             $code = [scriptblock]::Create(({{PsLiteral(script)}}))
-            Invoke-Command -VMId $vm.Id -Credential $cred -ScriptBlock $code -ErrorAction Stop | Out-String -Width 200
-            """, timeout: TimeSpan.FromMinutes(10));
+            try { Invoke-Command -VMId $vm.Id -Credential $cred -ScriptBlock $code -ErrorAction Stop | Out-String -Width 200 }
+            catch {
+                # These errors have no id of their own: their text is compared with the one of PowerShell, in any language
+                $texts = New-Object System.Resources.ResourceManager 'RemotingErrorIdStrings', ([psobject].Assembly)
+                if ($_.Exception.Message -eq $texts.GetString('InvalidCredential')) { throw '##Err_GuestLogon' }
+                if ($_.Exception.Message -eq $texts.GetString('FatalErrorCausingClose')) { throw '##Err_GuestAway' }
+                throw
+            }
+            """, timeout: timeout ?? TimeSpan.FromMinutes(10), ct: ct);
         return output.Trim();
     }
 

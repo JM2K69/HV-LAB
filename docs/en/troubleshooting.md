@@ -51,7 +51,10 @@ Windows Setup asks questions on first boot
 :   The VM was created without an answer file (Quick VM, or **Use an answer file** unchecked). Answer them in the console, or recreate the VM with [Create a VM](guide/create-vm.md).
 
 The VM does not start after its base image changed
-:   A differencing disk only works with the exact parent it was created on. Recreate the VM on the current base image.
+:   A differencing disk only works with the exact parent it was created on. If the original image still exists, even moved or renamed, [HVLab-Relink](guide/relink.md#repair-registered-vms) restores the link. Otherwise, recreate the VM on the current base image.
+
+**Start and check** reports an inactive SYSVOL share
+:   The domain controller works, but no longer hands out the group policies. This can happen when a single controller went back to a checkpoint. Wait a few minutes and check again; if it stays inactive, look at the *DFS Replication* event log in the VM.
 
 No Internet in the VM
 :   Check that:

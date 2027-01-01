@@ -11,7 +11,8 @@ namespace HVLab.ViewModels;
 /// The VM list: live rows, per-row actions, group filter and bulk actions on the selection.
 /// The details of one VM (screen, credentials, checkpoints, settings) live in its own window (<see cref="VmDetailsViewModel"/>).
 /// </summary>
-public partial class VirtualMachinesViewModel(IHyperVService hvService, IDialogService dialogs, LabBlueprintService? labs = null)
+public partial class VirtualMachinesViewModel(IHyperVService hvService, IDialogService dialogs, LabBlueprintService? labs = null,
+                                              LabCarryViewModel? carry = null)
     : PageViewModelBase
 {
     private readonly IHyperVService _hvService = hvService;
@@ -34,7 +35,7 @@ public partial class VirtualMachinesViewModel(IHyperVService hvService, IDialogS
     {
         if (labs is null || vms.Count == 0) return;
         ClearActionError();
-        var name = vms.Select(v => v.GroupName).FirstOrDefault(g => g.Length > 0) ?? CommonPrefix(vms);
+        var name = LabNameOf(vms);
         try
         {
             var lab = await labs.ExportAsync(name, vms);
@@ -46,6 +47,17 @@ public partial class VirtualMachinesViewModel(IHyperVService hvService, IDialogS
         }
         catch (Exception ex) { ShowActionError(ex); }
     }
+
+    /// <summary>The group of the VMs, else the prefix they share.</summary>
+    private static string LabNameOf(IReadOnlyList<VirtualMachine> vms)
+        => vms.Select(v => v.GroupName).FirstOrDefault(g => g.Length > 0) ?? CommonPrefix(vms);
+
+    /// <summary>The copy of a lab to a folder for another PC, and its banner.</summary>
+    public LabCarryViewModel? Carry { get; } = carry;
+
+    /// <summary>Copies <paramref name="vms"/>, their base and their network to the folder <paramref name="pickFolder"/> gives.</summary>
+    public Task CarryAsync(IReadOnlyList<VirtualMachine> vms, Func<string?> pickFolder)
+        => Carry is null || vms.Count == 0 ? Task.CompletedTask : Carry.CarryAsync(LabNameOf(vms), vms, pickFolder);
 
     /// <summary>Every VM of the host, updated in place on each refresh.</summary>
     [ObservableProperty] private ObservableCollection<VirtualMachine> virtualMachines = [];
@@ -368,6 +380,74 @@ public partial class VirtualMachinesViewModel(IHyperVService hvService, IDialogS
         await RefreshAsync(silent: true);
     }
 
+    /// <summary>
+    /// Takes the whole selection back to one checkpoint that every VM has (the same name, as
+    /// <see cref="CheckpointSelectedAsync"/> gives it). Every VM is off before the first one goes back: a domain
+    /// controller and its members never run at two different dates. They are started again by name, if asked.
+    /// </summary>
+    [RelayCommand]
+    private async Task RestoreSelectedAsync()
+    {
+        var targets = _selection.OrderBy(v => v.Name, StringComparer.OrdinalIgnoreCase).ToList();
+        if (targets.Count == 0) return;
+        ClearActionError();
+        var rows = new List<List<CheckpointRow>>();
+        try { foreach (var v in targets) rows.Add((await _hvService.GetCheckpointsAsync(v.Id)).Where(c => !c.IsNow).ToList()); }
+        catch (Exception ex) { ShowActionError(ex); return; }
+
+        var common = CommonCheckpoints(rows);
+        if (common.Count == 0)
+        {
+            var without = targets.Where((_, i) => rows[i].Count == 0).Select(v => v.Name).ToList();
+            ShowActionError(without.Count > 0 ? T("VM_LabRestoreWithout", string.Join(", ", without)) : T("VM_LabRestoreNone", targets.Count));
+            return;
+        }
+        var answer = await _dialogs.PickAsync(T("VM_LabRestoreTitle"),
+            T("VM_LabRestoreText", targets.Count, string.Join(", ", targets.Select(v => v.Name))), T("VM_LabRestoreLabel"),
+            common.Select(c => $"{c[0].Name}  ·  {c[0].CreatedDisplay}").ToList(),
+            T("VM_LabRestoreConfirm"), T("VM_LabRestoreStart"), targets.Any(v => v.IsRunning));
+        if (answer is not { } pick) return;
+
+        var chosen = common[pick.Index];
+        var errors = new List<string>();
+        var started = false;
+        foreach (var v in targets) v.IsBusy = true;
+        try
+        {
+            Status = T("VM_LabRestoring", chosen[0].Name, targets.Count);
+            // A VM that stays on would keep its date: nothing goes back until all are off
+            foreach (var v in targets.Where(v => v.State is not ("Off" or "Saved")))
+            {
+                try { await _hvService.PowerAsync(v.Id, VmPowerAction.TurnOff); }
+                catch (Exception ex) { errors.Add($"{v.Name}: {ex.Message}"); }
+            }
+            started = errors.Count == 0;
+            for (var i = 0; started && i < targets.Count; i++)
+            {
+                try { await _hvService.ApplyCheckpointAsync(targets[i].Target, chosen[i].Id); }
+                catch (Exception ex) { errors.Add($"{targets[i].Name}: {ex.Message}"); }
+            }
+        }
+        finally { foreach (var v in targets) v.IsBusy = false; }
+
+        if (errors.Count > 0)
+            ShowActionError(string.Join(Environment.NewLine, errors.Append(T(started ? "VM_LabRestorePartial" : "VM_LabRestoreNotStarted"))));
+        else if (pick.Option) await StartInSequenceAsync(targets);
+        await RefreshAsync(silent: true);
+        Status = errors.Count == 0 ? T("VM_LabRestored", targets.Count, chosen[0].Name) : T("St_Ready");
+    }
+
+    /// <summary>
+    /// The checkpoint names that every VM has, the newest first; each entry holds the checkpoint of each VM, in the
+    /// order of <paramref name="vms"/> (the newest one when a VM has several of that name).
+    /// </summary>
+    internal static List<List<CheckpointRow>> CommonCheckpoints(IReadOnlyList<List<CheckpointRow>> vms)
+        => vms.Count == 0 ? [] : vms[0].Select(c => c.Name).Distinct()
+            .Select(name => vms.Select(rows => rows.Where(c => c.Name == name).MaxBy(c => c.Created ?? DateTime.MinValue)).OfType<CheckpointRow>().ToList())
+            .Where(found => found.Count == vms.Count)
+            .OrderByDescending(found => found[0].Created ?? DateTime.MinValue)
+            .ToList();
+
     /// <summary>How long a VM of a sequence may take to report its heartbeat before the next one starts anyway.</summary>
     internal TimeSpan SequenceHeartbeatTimeout { get; set; } = TimeSpan.FromMinutes(3);
 
@@ -381,6 +461,14 @@ public partial class VirtualMachinesViewModel(IHyperVService hvService, IDialogS
         var targets = _selection.Where(v => v.CanStart).OrderBy(v => v.Name, StringComparer.OrdinalIgnoreCase).ToList();
         if (targets.Count == 0) return;
         ClearActionError();
+        await StartInSequenceAsync(targets);
+        if (!HasError) Status = T("VM_SeqDone", targets.Count);
+        await RefreshAsync(silent: true);
+    }
+
+    /// <summary>Starts <paramref name="targets"/> in this order; the first failure is shown and stops the sequence.</summary>
+    private async Task StartInSequenceAsync(IReadOnlyList<VirtualMachine> targets)
+    {
         for (var i = 0; i < targets.Count; i++)
         {
             var v = targets[i];
@@ -389,8 +477,6 @@ public partial class VirtualMachinesViewModel(IHyperVService hvService, IDialogS
             catch (Exception ex) { ShowActionError(ex, v.Name + ":"); break; }
             if (i < targets.Count - 1) await WaitForHeartbeatAsync(v.Id, SequenceHeartbeatTimeout);
         }
-        if (!HasError) Status = T("VM_SeqDone", targets.Count);
-        await RefreshAsync(silent: true);
     }
 
     private async Task WaitForHeartbeatAsync(string vmId, TimeSpan timeout)
@@ -411,7 +497,7 @@ public partial class VirtualMachinesViewModel(IHyperVService hvService, IDialogS
     private async Task GroupSelectedAsync()
     {
         if (_selection.Count == 0) return;
-        var suggested = _selection.Select(v => v.GroupName).FirstOrDefault(g => g.Length > 0) ?? CommonPrefix(_selection);
+        var suggested = LabNameOf(_selection);
         var name = await _dialogs.PromptAsync(T("VM_GroupTitle"), T("VM_GroupName"), suggested);
         if (name is null) return;
         await RunAsync(T("VM_Grouping", name), () => _hvService.AddToGroupAsync(name, _selection.Select(v => v.Target).ToList()));

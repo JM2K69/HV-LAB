@@ -148,7 +148,11 @@ public sealed class LabVm
     public string? User { get; set; }
     /// <summary>Free tags written into the VM notes (the VM list filters and searches them).</summary>
     public List<string>? Tags { get; set; }
-    /// <summary>Linux: lines of the sh script run once as root at the end of the first boot (cloud-init runcmd).</summary>
+    /// <summary>
+    /// Lines of a script run once. Linux: sh, as root, at the end of the first boot (cloud-init runcmd). Windows:
+    /// PowerShell, as administrator, by the deployment itself once Windows is installed (on the domain controller:
+    /// after its promotion and before the members are created).
+    /// </summary>
     public List<string>? Commands { get; set; }
 }
 
@@ -156,7 +160,7 @@ public sealed class LabVm
 public sealed record LabStep(string Kind, string Name, string Action, string Detail);
 
 /// <summary>Plans, deploys and exports <see cref="LabBlueprint"/>s with the existing Hyper-V, NAT and base image services.</summary>
-public sealed class LabBlueprintService(IHyperVService hv, INatService nat, IVhdxService vhdx)
+public sealed partial class LabBlueprintService(IHyperVService hv, INatService nat, IVhdxService vhdx)
 {
     /// <summary>
     /// Plan actions. <see cref="Conflict"/>: a VM of that name is already on the host, outside the lab (not in its
@@ -187,7 +191,7 @@ public sealed class LabBlueprintService(IHyperVService hv, INatService nat, IVhd
 
         var labSwitch = switches.FirstOrDefault(s => s.Name.Equals(lab.Switch, StringComparison.OrdinalIgnoreCase));
         steps.Add(new("switch", lab.Switch, labSwitch is null ? Create : Exists, labSwitch is null ? T("LAB_InternalSwitch") : ""));
-        if (lab.Nat is { } n && await PlanNatAsync(lab, n, labSwitch) is { } natStep) steps.Add(natStep);
+        if (lab.Nat is { } n && await PlanNatAsync(hv, nat, lab.Switch, $"{lab.Name}-NAT", n, labSwitch) is { } natStep) steps.Add(natStep);
         foreach (var vm in lab.Vms)
         {
             var existing = vms.FirstOrDefault(v => v.Name.Equals(vm.Name, StringComparison.OrdinalIgnoreCase));
@@ -215,6 +219,10 @@ public sealed class LabBlueprintService(IHyperVService hv, INatService nat, IVhd
             // An existing DC is checked (and promoted if it is not yet) before members that join are created
             if (vm == dc && lab.Domain is { } d)
                 steps.Add(new("domain", d.Name, exists ? Exists : Create, T(exists ? "LAB_DcChecked" : "LAB_DcPromote", vm.Name)));
+            // Windows commands: on a new VM, or on one of the lab whose commands never ended
+            if (RunsCommands(vm, bases) && (steps.Any(s => s.Kind == "vm" && s.Name == vm.Name && s.Action == Create)
+                                            || existing is not null && VmNotes.HasPendingCommands(existing.Notes)))
+                steps.Add(new("commands", vm.Name, Create, T(exists ? "LAB_CommandsAgain" : "LAB_CommandsPlan", vm.Commands!.Count)));
         }
         return steps;
     }
@@ -226,22 +234,22 @@ public sealed class LabBlueprintService(IHyperVService hv, INatService nat, IVhd
     /// The NAT line of a plan. A new switch gets its NAT, and so does an internal switch where the host has no address
     /// yet (a deployment that stopped between the two). Any other switch is left as it is, with a warning when the
     /// gateway of the lab is not a NAT of this PC; null when that gateway is another machine's business (external or
-    /// private switch, connection sharing).
+    /// private switch, connection sharing). Shared with the import of a carried lab (<see cref="LabPackageService"/>).
     /// </summary>
-    private async Task<LabStep?> PlanNatAsync(LabBlueprint lab, LabNat n, VirtualSwitch? existing)
+    internal static async Task<LabStep?> PlanNatAsync(IHyperVService hv, INatService nat, string switchName, string name, LabNat n,
+                                                      VirtualSwitch? existing)
     {
         if (existing is not null && (existing.SwitchType != "Internal" || existing.IsDefaultSwitch)) return null;
         var prefix = NatService.NetworkPrefix(n.Gateway, n.PrefixLength);
-        var name   = $"{lab.Name}-NAT";
         var hosts  = await hv.GetHostAddressesAsync();
         var nats   = await nat.GetNatNetworksAsync();
-        var card   = NatService.HostCard(lab.Switch);
+        var card   = NatService.HostCard(switchName);
         if (existing is not null && hosts.TryGetValue(card, out var address))
         {
             if (address == TopologyBuilder.IcsHostAddress && address == n.Gateway) return null;
-            var current = nats.FirstOrDefault(x => x.SwitchName.Equals(lab.Switch, StringComparison.OrdinalIgnoreCase));
-            return address != n.Gateway ? new("nat", current?.Name ?? name, Warning, T("LAB_NatOtherAddress", address, lab.Switch, n.Gateway))
-                 : current is null      ? new("nat", name, Warning, T("LAB_NatNone", lab.Switch))
+            var current = nats.FirstOrDefault(x => x.SwitchName.Equals(switchName, StringComparison.OrdinalIgnoreCase));
+            return address != n.Gateway ? new("nat", current?.Name ?? name, Warning, T("LAB_NatOtherAddress", address, switchName, n.Gateway))
+                 : current is null      ? new("nat", name, Warning, T("LAB_NatNone", switchName))
                  :                        new("nat", current.Name, Exists, current.InternalIPInterfaceAddressPrefix);
         }
         // Windows refuses an address or a NAT subnet twice: said before anything is created
@@ -294,6 +302,7 @@ public sealed class LabBlueprintService(IHyperVService hv, INatService nat, IVhd
         var dns = await DefaultDnsAsync(lab, newNat);
 
         var toCreate = lab.Vms.Where(v => plan.Any(s => s.Kind == "vm" && s.Name == v.Name && s.Action == Create)).ToList();
+        var toRun    = lab.Vms.Where(v => plan.Any(s => s.Kind == "commands" && s.Name == v.Name)).ToList();
         var created = new List<string>();
         try
         {
@@ -301,7 +310,12 @@ public sealed class LabBlueprintService(IHyperVService hv, INatService nat, IVhd
             {
                 var newDc = toCreate.Remove(dc);
                 if (newDc) { await CreateVmAsync(lab, dc, bases, dns, progress, ct); created.Add(dc.Name); }
-                if (newDc || toCreate.Any(v => v.Join)) await EnsureDomainControllerAsync(lab, dc, domain, progress, ct);
+                var dcCommands = toRun.Remove(dc);
+                if (newDc || dcCommands || toCreate.Concat(toRun).Any(v => v.Join))
+                    await EnsureDomainControllerAsync(lab, dc, domain, newDc, progress, ct);
+                // Before the members: these commands may create the unit they join
+                if (dcCommands)
+                    await RunCommandsAsync(lab, dc, $@"{NetBiosName(domain.Name)}\{AnswerFileGenerator.AdministratorAccount}", progress, ct);
             }
             foreach (var vm in toCreate) { await CreateVmAsync(lab, vm, bases, dns, progress, ct); created.Add(vm.Name); }
         }
@@ -315,6 +329,7 @@ public sealed class LabBlueprintService(IHyperVService hv, INatService nat, IVhd
 
         progress?.Report(T("VM_Grouping", lab.Name));
         await hv.AddToGroupAsync(lab.Name, lab.Vms.Select(v => v.Name).ToList());
+        if (toRun.Count > 0) await RunCommandsAsync(lab, toRun, progress, ct);
     }
 
     private async Task CreateVmAsync(LabBlueprint lab, LabVm vm, IReadOnlyList<BaseVhdx> bases, IReadOnlyList<string> defaultDns,
@@ -339,24 +354,27 @@ public sealed class LabBlueprintService(IHyperVService hv, INatService nat, IVhd
             return;
         }
 
+        var notes = VmNotes.Build(DateTime.Now, AnswerFileGenerator.AccountFor(FamilyOf(b)), lab.Password, vm.Ip, tags: vm.Tags);
+        if (RunsCommands(vm, bases)) notes = VmNotes.WithPendingCommands(notes, true);
         var mac = ip is null ? null : InputValidator.NewHyperVMac();
-        var family = b.OsIdentifier.Contains("server", StringComparison.OrdinalIgnoreCase) ? OsFamily.Server : OsFamily.Client;
+
         var answer = AnswerFileGenerator.Generate(new AnswerFileConfig
         {
             ComputerName = InputValidator.ToComputerName(vm.Name), AdminPassword = lab.Password,
             ProductKey = KmsKeyCatalog.SuggestForOs(b.OsIdentifier)?.Key ?? "",
             UILanguage = lab.Language, InputLocale = AnswerFileGenerator.GetInputLocale(lab.Language),
             SystemLocale = lab.Language, UserLocale = lab.Language, TimeZone = lab.TimeZone,
-            OsFamily = family,
+            OsFamily = FamilyOf(b),
             StaticIp = ip, MacAddress = mac ?? "",
             JoinDomain = vm.Join && !vm.DomainController && lab.Domain is { } d ? d.Name : "",
             DomainUser = lab.Domain?.User ?? "", DomainPassword = lab.Password, DomainOu = lab.Domain?.Ou ?? "",
         });
         await hv.CreateVMWithDifferencingDiskAsync(vm.Name, b.FilePath, lab.Switch, vm.MemoryMB, vm.Cpu, b.Generation ?? 2,
-            VmsFolder(), answer, true, false,
-            VmNotes.Build(DateTime.Now, AnswerFileGenerator.AccountFor(family), lab.Password, vm.Ip, tags: vm.Tags),
-            ct: ct, staticMac: mac);
+            VmsFolder(), answer, true, false, notes, ct: ct, staticMac: mac);
     }
+
+    private static OsFamily FamilyOf(BaseVhdx b)
+        => b.OsIdentifier.Contains("server", StringComparison.OrdinalIgnoreCase) ? OsFamily.Server : OsFamily.Client;
 
     // ─── Domain controller ──────────────────────────────────────────────────
 
@@ -364,6 +382,8 @@ public sealed class LabBlueprintService(IHyperVService hv, INatService nat, IVhd
     public TimeSpan GuestPoll { get; init; } = TimeSpan.FromSeconds(15);
     /// <summary>First boot of a Windows base (specialize, OOBE) until the administrator can log on.</summary>
     public TimeSpan GuestSetupTimeout { get; init; } = TimeSpan.FromMinutes(30);
+    /// <summary>Same wait for a domain controller that was already there: it only has to start.</summary>
+    public TimeSpan ExistingGuestTimeout { get; init; } = TimeSpan.FromMinutes(15);
     /// <summary>Restart after the promotion until the directory answers.</summary>
     public TimeSpan DirectoryTimeout { get; init; } = TimeSpan.FromMinutes(20);
 
@@ -371,33 +391,33 @@ public sealed class LabBlueprintService(IHyperVService hv, INatService nat, IVhd
     /// Starts the domain controller, waits for its setup, promotes it unless it already is one (a new forest with its
     /// DNS, through PowerShell Direct), then waits until the directory answers after the restart.
     /// </summary>
-    private async Task EnsureDomainControllerAsync(LabBlueprint lab, LabVm dc, LabDomain domain, IProgress<string>? progress, CancellationToken ct)
+    private async Task EnsureDomainControllerAsync(LabBlueprint lab, LabVm dc, LabDomain domain, bool isNew,
+                                                   IProgress<string>? progress, CancellationToken ct)
     {
         var vm = (await hv.GetVirtualMachinesAsync()).FirstOrDefault(v => v.Name.Equals(dc.Name, StringComparison.OrdinalIgnoreCase))
                  ?? throw new InvalidOperationException(T("LAB_DcMissing", dc.Name));
-        if (!vm.IsRunning)
-        {
-            progress?.Report(T("LAB_DcStarting", dc.Name));
-            await hv.PowerAsync(vm.Id, vm.IsPaused ? VmPowerAction.Resume : VmPowerAction.Start);
-        }
+        await EnsureStartedAsync(vm, progress);
 
         var admin = AnswerFileGenerator.AdministratorAccount;
         var domainAdmin = $@"{NetBiosName(domain.Name)}\{admin}";
         // Win32_ComputerSystem.DomainRole: 4 and 5 are domain controllers
-        progress?.Report(T("LAB_DcWaiting", dc.Name));
+        var waiting = T(isNew ? "LAB_DcWaiting" : "LAB_DcAnswer", dc.Name);
+        progress?.Report(waiting);
         var role = await UntilGuestAsync(dc.Name, vm.Id, [admin, domainAdmin], lab.Password,
-            "(Get-CimInstance Win32_ComputerSystem).DomainRole", _ => true, GuestSetupTimeout, ct);
+            "(Get-CimInstance Win32_ComputerSystem).DomainRole", _ => true, isNew ? GuestSetupTimeout : ExistingGuestTimeout, waiting, progress, ct);
         if (!(int.TryParse(role, out var r) && r >= 4))
         {
+            // Not cancelled halfway: a promotion cut short leaves a server that is neither one thing nor the other
             progress?.Report(T("LAB_DcPromoting", dc.Name, domain.Name));
             await hv.InvokeInGuestAsync(vm.Id, admin, lab.Password, FeatureScript);
             await hv.InvokeInGuestAsync(vm.Id, admin, lab.Password, PromotionScript(domain.Name, lab.Password));
         }
 
-        progress?.Report(T("LAB_DcWaitingAd", dc.Name, domain.Name));
+        waiting = T("LAB_DcWaitingAd", dc.Name, domain.Name);
+        progress?.Report(waiting);
         await UntilGuestAsync(dc.Name, vm.Id, [domainAdmin], lab.Password,
             "(Get-ADDomain -Current LocalComputer -ErrorAction Stop).DNSRoot",
-            root => root.Equals(domain.Name, StringComparison.OrdinalIgnoreCase), DirectoryTimeout, ct);
+            root => root.Equals(domain.Name, StringComparison.OrdinalIgnoreCase), DirectoryTimeout, waiting, progress, ct);
     }
 
     internal const string FeatureScript = "Install-WindowsFeature AD-Domain-Services -IncludeManagementTools -ErrorAction Stop | Out-Null";
@@ -421,12 +441,15 @@ public sealed class LabBlueprintService(IHyperVService hv, INatService nat, IVhd
 
     /// <summary>
     /// Runs <paramref name="script"/> in the guest until its output satisfies <paramref name="accept"/>, with each
-    /// account in turn; past <paramref name="timeout"/> the last error is reported.
+    /// account in turn; past <paramref name="timeout"/> the last error is reported. Meanwhile <paramref name="waiting"/>
+    /// is shown with the time spent and the last answer (a wrong password is seen at once).
     /// </summary>
     private async Task<string> UntilGuestAsync(string name, string vmId, IReadOnlyList<string> accounts, string password,
-                                               string script, Func<string, bool> accept, TimeSpan timeout, CancellationToken ct)
+                                               string script, Func<string, bool> accept, TimeSpan timeout,
+                                               string waiting, IProgress<string>? progress, CancellationToken ct)
     {
-        var deadline = DateTime.UtcNow + timeout;
+        var start = DateTime.UtcNow;
+        var deadline = start + timeout;
         var last = "";
         while (true)
         {
@@ -435,7 +458,7 @@ public sealed class LabBlueprintService(IHyperVService hv, INatService nat, IVhd
                 ct.ThrowIfCancellationRequested();
                 try
                 {
-                    var output = (await hv.InvokeInGuestAsync(vmId, account, password, script)).Trim();
+                    var output = (await hv.InvokeInGuestAsync(vmId, account, password, script, ct: ct)).Trim();
                     if (accept(output)) return output;
                     last = output;
                 }
@@ -443,6 +466,7 @@ public sealed class LabBlueprintService(IHyperVService hv, INatService nat, IVhd
             }
             if (DateTime.UtcNow >= deadline)
                 throw new TimeoutException(T("LAB_GuestTimeout", name, (int)timeout.TotalMinutes, last));
+            ReportWaiting(waiting, start, last, progress);
             await Task.Delay(GuestPoll, ct);
         }
     }

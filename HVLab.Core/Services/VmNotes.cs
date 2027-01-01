@@ -67,6 +67,25 @@ public static class VmNotes
         return string.Join(Environment.NewLine, lines);
     }
 
+    // ─── Windows commands of a lab, still to run ────────────────────────────
+    // A line of the notes too: a deployment that stopped before them finds out which VMs are left, without booting them.
+
+    private static readonly string[] CommandsLabels = ["Commandes du lab :", "Lab commands:"];
+
+    public static bool HasPendingCommands(string? notes)
+        => (notes ?? "").Split('\n').Any(l => CommandsLabels.Any(label => l.StartsWith(label, StringComparison.Ordinal)));
+
+    /// <summary>The notes with or without the "commands to run" line; every other line is kept.</summary>
+    public static string WithPendingCommands(string? notes, bool pending)
+    {
+        var lines = (notes ?? "").Split('\n').Select(l => l.TrimEnd('\r'))
+                                 .Where(l => !CommandsLabels.Any(label => l.StartsWith(label, StringComparison.Ordinal)))
+                                 .ToList();
+        while (lines.Count > 0 && lines[^1].Length == 0) lines.RemoveAt(lines.Count - 1);
+        if (pending) lines.Add(T("Notes_Commands"));
+        return string.Join(Environment.NewLine, lines);
+    }
+
     // Line labels in both UI languages: the notes keep the language of the VM's creation
     private static readonly string[] AccountLabels  = ["Compte :", "Account:"];
     private static readonly string[] PasswordLabels = ["Mot de passe :", "Password:"];

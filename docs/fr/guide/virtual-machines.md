@@ -57,6 +57,7 @@ Le menu **⋯** regroupe les autres actions. Un clic droit sur la ligne, ou la t
 | Réinitialiser | Réinitialisation matérielle |
 | Enregistrer l'état / Suspendre / Reprendre | États enregistré et en pause d'Hyper-V |
 | Exporter en blueprint | Écrit cette VM, ou les VM sélectionnées quand la ligne fait partie d'une sélection multiple, dans un [blueprint](labs.md#exporter-des-vm-en-blueprint) |
+| Emporter sur un autre PC… | Copie cette VM, ou les VM sélectionnées, avec leur base et leur réseau : voir [Emporter un lab](labs.md#emporter-un-lab) |
 | Paramètres… | Ouvre la fenêtre de la VM sur son onglet **Paramètres** |
 | Supprimer | Voir [Supprimer une VM](#supprimer-une-vm) |
 
@@ -149,11 +150,21 @@ Sélectionnez plusieurs VM avec ++ctrl++ ou ++shift++. Une barre agit alors sur 
 |---|---|
 | Démarrer, Arrêter, Éteindre | L'action d'alimentation sur chaque VM |
 | Démarrer en séquence | Démarre une à une les VM arrêtées de la sélection, par ordre de nom (`01-DC`, `02-SRV`…). Chaque VM attend jusqu'à 3 minutes le signal de vie de la précédente. |
-| Exporter en blueprint | Écrit les VM sélectionnées dans un [blueprint](labs.md#exporter-des-vm-en-blueprint) |
 | Point de contrôle du lab… | Demande un nom, puis crée sur chaque VM sélectionnée un point de contrôle de ce même nom. Les VM démarrées sont suspendues le temps de la capture, puis reprennent. |
-| Regrouper…, Retirer du groupe | Groupes de VM Hyper-V |
-| Étiquettes… | Étiquettes des VM sélectionnées (voir ci-dessous) |
+| Réinitialiser le lab… | Ramène toutes les VM sélectionnées au même point de contrôle (voir ci-dessous) |
+| Plus > Regrouper…, Retirer du groupe | Groupes de VM Hyper-V |
+| Plus > Étiquettes… | Étiquettes des VM sélectionnées (voir ci-dessous) |
+| Plus > Exporter en blueprint | Écrit les VM sélectionnées dans un [blueprint](labs.md#exporter-des-vm-en-blueprint) |
+| Plus > Emporter sur un autre PC… | Copie les VM sélectionnées, avec leur base et leur réseau, dans un dossier : voir [Emporter un lab](labs.md#emporter-un-lab) |
 | Supprimer | Supprime les VM arrêtées, après confirmation |
+
+**Réinitialiser le lab…** remet un lab dans l'état d'un **point de contrôle du lab**, par exemple entre deux séances de TP :
+
+1. HV-LAB propose les points de contrôle dont le nom existe sur **toutes** les VM sélectionnées, le plus récent en premier. Si une VM n'en a aucun, le bandeau d'erreur la nomme.
+2. Les VM allumées sont éteintes, puis toutes reviennent au point de contrôle choisi. Tout ce qui a été fait depuis dans ces VM est perdu ; le point de contrôle reste, et peut resservir.
+3. **Démarrer ensuite les VM, par ordre de nom**, coché quand une VM était allumée, les redémarre comme **Démarrer en séquence**.
+
+Si une VM ne s'éteint pas, aucune n'est ramenée en arrière : un lab dont les VM n'ont pas la même date perd la confiance entre le contrôleur de domaine et ses membres. Pour un lab avec un domaine, sélectionnez donc le contrôleur **et** ses membres, puis contrôlez le résultat avec [Démarrer et vérifier](labs.md#demarrer-et-verifier).
 
 Les **groupes** sont des groupes de VM Hyper-V :
 

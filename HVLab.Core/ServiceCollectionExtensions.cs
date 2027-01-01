@@ -25,6 +25,9 @@ public static class ServiceCollectionExtensions
         services.AddSingleton<IPortForwardService, PortForwardService>();
         services.AddSingleton<AppStartupCache>();
         services.AddSingleton<LabBlueprintService>();
+        services.AddSingleton<LabPackageService>();
+        // The copy of a lab goes on when the VM page is left
+        services.AddSingleton<LabCarryViewModel>();
         services.AddSingleton<IUpdateService>(_ => new UpdateService(UpdateService.CreateHttpClient()));
         // Shared by the startup popup, the download bar of the main window and the Settings page
         services.AddSingleton<UpdateViewModel>();

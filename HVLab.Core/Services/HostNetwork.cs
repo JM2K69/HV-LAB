@@ -27,4 +27,14 @@ public static class HostNetwork
     /// <summary>IPv4 DNS servers of this PC, without a resolver running on the PC itself (127.0.0.1).</summary>
     public static IReadOnlyList<string> DnsServers()
         => Connections().SelectMany(p => p.DnsAddresses).Where(IsUsable).Select(a => a.ToString()).Distinct().ToList();
+
+    /// <summary>Whether a TCP port answers within 3 seconds.</summary>
+    public static async Task<bool> ReachesAsync(string address, int port, CancellationToken ct)
+    {
+        using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        limit.CancelAfter(TimeSpan.FromSeconds(3));
+        using var client = new TcpClient(AddressFamily.InterNetwork);
+        try { await client.ConnectAsync(address, port, limit.Token); return true; }
+        catch (Exception) when (!ct.IsCancellationRequested) { return false; }
+    }
 }

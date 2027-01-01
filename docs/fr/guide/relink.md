@@ -7,9 +7,9 @@ HV-LAB n'importe pas de VM dans Hyper-V. Pour un dossier de VM récupéré, copi
 
 Une VM créée par HV-LAB repose sur un disque différentiel, qui garde le chemin de sa base, par exemple `C:\HV-LAB\BaseImages\BASE_WS2025_10.0.26100_64.vhdx`. Si les bases ne sont pas au même endroit sur le nouvel hôte, la VM ne démarre plus : « la chaîne des disques virtuels est rompue ». HVLab-Relink :
 
-1. repère les disques dont le parent est introuvable ;
-2. retrouve chaque base par son nom de fichier, dans les dossiers des bases ;
-3. refait le lien avec `Set-VHD -ParentPath`. Hyper-V vérifie que le fichier trouvé est bien la base d'origine, grâce à l'identifiant enregistré dans le disque de la VM. Une autre base du même nom, même construite depuis le même ISO, est refusée ;
+1. repère les disques dont le parent est introuvable, ou n'est pas le bon : au même endroit et du même nom, mais construit séparément ;
+2. retrouve chaque base par son nom de fichier, dans les dossiers des bases, et vérifie son identifiant. Une base du même nom, même construite depuis le même ISO, est écartée. Une base VHDX renommée est retrouvée par son identifiant ;
+3. refait le lien avec `Set-VHD -ParentPath`. Hyper-V vérifie à son tour que c'est bien la base d'origine ;
 4. importe la VM dans Hyper-V, sur place et avec le même identifiant (`Import-VM`).
 
 Comme HV-LAB, il demande les droits administrateur.
@@ -28,11 +28,22 @@ Chaque fiche affiche alors son résultat : **Importée**, le nombre de liens ref
 | État d'une fiche | Signification |
 |---|---|
 | Prête | Les bases sont trouvées : la VM peut être importée. |
-| Bloquée | Une base est introuvable, ou plusieurs fichiers portent son nom : le détail dit lequel. Ajoutez le bon dossier aux dossiers des bases, puis analysez de nouveau. |
+| Bloquée | Une base est introuvable, ou plusieurs fichiers portent son nom : le détail dit lequel, et nomme les fichiers du même nom qui sont d'autres disques. Ajoutez le bon dossier aux dossiers des bases, puis analysez de nouveau. |
 | Déjà enregistrée dans Hyper-V | Une VM avec le même identifiant existe : elle n'est pas modifiée. |
 | Démarrée | Mode réparation : arrêtez la VM, puis analysez de nouveau. |
 
 Changer de dossier ou de mode efface le résultat : analysez de nouveau avant d'appliquer.
+
+## Un lab emporté
+
+Un dossier créé par [Emporter sur un autre PC…](labs.md#emporter-un-lab) contient tout ce qu'il faut : les VM, leurs bases et la description du réseau.
+
+1. Copiez-le d'abord à son emplacement définitif, sur un disque de ce PC : les VM y restent après l'import.
+2. Choisissez-le comme **Dossier récupéré**, puis **Analyser**.
+3. Une première fiche, **Réseau du lab**, liste les commutateurs et le NAT : **à créer**, **déjà là** ou **à vérifier**. Cochée, elle est traitée avant les VM, qui retrouvent ainsi leur commutateur.
+4. **Appliquer** : le réseau est créé, puis les VM sont importées dans leur groupe Hyper-V. Si le réseau ne peut pas être créé, aucune VM n'est importée : corrigez la cause, puis recommencez.
+
+Quand ce PC a déjà, au même endroit, une base ou un disque du même nom, ceux du dossier sont utilisés quand même. Un commutateur externe n'est pas recréé : créez-le dans [Commutateurs & NAT](networking.md) avant l'import, sous le même nom, ou choisissez un autre commutateur pour ces cartes.
 
 ## Réparer des VM déjà enregistrées
 
@@ -40,7 +51,7 @@ Si vous avez déplacé le dossier des bases, les VM déjà enregistrées perdent
 
 ## À l'import
 
-- une carte réseau dont le commutateur manque est reliée au commutateur choisi, ou déconnectée ;
+- une carte réseau dont le commutateur manque est reliée au commutateur créé avec le [réseau du lab](#un-lab-emporte), sinon au commutateur choisi, sinon déconnectée ;
 - une image ISO absente est retirée du lecteur DVD ;
 - un disque rangé ailleurs dans le dossier récupéré est retrouvé par son nom ;
 - un groupe Hyper-V absent de cet hôte, comme le lab HV-LAB de la VM, est recréé avec son identifiant d'origine, et la VM y retourne. Les VM suivantes du même lab le rejoignent. Si un lab du même nom existe déjà sur l'hôte, la VM le rejoint ;
@@ -72,7 +83,7 @@ VM « SRV-01 » : E:\VMs-récupérées\SRV-01\Virtual Machines\1C99DA8D-….vmcx
 Rien n'a été modifié. Relancez avec --apply pour appliquer.
 ```
 
-Relancez la même commande avec `--apply` pour refaire les liens et importer les VM. Pour réparer les VM enregistrées :
+Relancez la même commande avec `--apply` pour refaire les liens et importer les VM. Avec un [lab emporté](#un-lab-emporte), le réseau du lab est créé d'abord. Pour réparer les VM enregistrées :
 
 ```powershell
 & "C:\Program Files\HV-LAB\HVLab-Relink-Cli.exe" repair --bases D:\Hyper-V\Bases
@@ -89,6 +100,6 @@ Relancez la même commande avec `--apply` pour refaire les liens et importer les
 | Code de sortie | Signification |
 |---|---|
 | 0 | Tout est fait, ou il n'y a rien à faire. Sans `--apply`, tout pourra être fait. |
-| 1 | Au moins un lien ou une VM n'a pas pu être traité. Le détail est affiché. |
+| 1 | Au moins un lien, une VM ou le réseau du lab n'a pas pu être traité. Le détail est affiché. |
 | 2 | Ligne de commande incorrecte, dossier ou commutateur introuvable. |
 | 3 | Le PowerShell n'est pas lancé en administrateur. |

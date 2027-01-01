@@ -47,6 +47,19 @@ internal sealed class FakeDialogService(bool answer = true) : IDialogService
         return Task.FromResult((Answer, optionLabel is not null && (Option ?? optionDefault)));
     }
 
+    /// <summary>Items offered by the last <see cref="PickAsync"/>, and the one it picks (null: cancelled).</summary>
+    public IReadOnlyList<string> LastItems { get; private set; } = [];
+    public int? PickIndex { get; set; } = 0;
+    public Task<(int Index, bool Option)?> PickAsync(string title, string content, string label, IReadOnlyList<string> items,
+                                                     string primaryButtonText, string? optionLabel, bool optionDefault)
+    {
+        Calls++;
+        LastContent = content;
+        LastItems = items;
+        LastOptionLabel = optionLabel;
+        return Task.FromResult<(int, bool)?>(PickIndex is { } i ? (i, optionLabel is not null && (Option ?? optionDefault)) : null);
+    }
+
     public string? LastPromptInitial { get; private set; }
     public Task<string?> PromptAsync(string title, string label, string initialValue, bool allowEmpty = false)
     {
@@ -84,13 +97,17 @@ internal sealed class FakeHyperVService : IHyperVService
     {
         Id = v.Id, Name = v.Name, State = v.State, MemoryMB = v.MemoryMB, ProcessorCount = v.ProcessorCount,
         Uptime = v.Uptime, SwitchName = v.SwitchName, VlanInfo = v.VlanInfo, Generation = v.Generation,
-        GroupName = v.GroupName, Notes = v.Notes, IpAddress = v.IpAddress,
+        GroupName = v.GroupName, Notes = v.Notes, IpAddress = v.IpAddress, Heartbeat = v.Heartbeat,
     };
 
     /// <summary>Calls made by the view models, e.g. "power SRV-01 Start", "remove SRV-01 2 files".</summary>
     public List<string> Calls { get; } = [];
     public VmDeletePlan Plan { get; set; } = new(@"C:\VMs\X", [@"C:\VMs\X\Virtual Hard Disks\X.vhdx"], [@"C:\Bases\BASE_X.vhdx"]);
     public List<CheckpointRow> CheckpointRows { get; set; } = [];
+    /// <summary>Checkpoints of one VM (by GUID), instead of <see cref="CheckpointRows"/>.</summary>
+    public Dictionary<string, List<CheckpointRow>> CheckpointsOf { get; } = [];
+    /// <summary>Applying a checkpoint to this VM fails, as Hyper-V would.</summary>
+    public string? ApplyFailsFor { get; set; }
     public VmSettings Settings { get; set; } = new();
 
     public Task<HyperVEnvironment> GetEnvironmentStatusAsync() => Task.FromResult(HyperVEnvironment.Ok);
@@ -119,8 +136,10 @@ internal sealed class FakeHyperVService : IHyperVService
     public string GuestOutput { get; set; } = "";
     /// <summary>When set, answers PowerShell Direct calls from (account, script), or throws as a guest not ready yet.</summary>
     public Func<string, string, string>? Guest { get; set; }
-    public Task<string> InvokeInGuestAsync(string vmId, string account, string password, string script)
+    public Task<string> InvokeInGuestAsync(string vmId, string account, string password, string script,
+                                           TimeSpan? timeout = null, CancellationToken ct = default)
     {
+        if (ct.IsCancellationRequested) return Task.FromCanceled<string>(ct);
         Calls.Add($"guest {vmId} {account} {script}");
         try { return Task.FromResult(Guest?.Invoke(account, script) ?? GuestOutput); }
         catch (Exception ex) { return Task.FromException<string>(ex); }
@@ -131,9 +150,14 @@ internal sealed class FakeHyperVService : IHyperVService
     public Task<bool> GetEnhancedSessionHostAsync() => Task.FromResult(EnhancedSessionHost);
     public Task SetEnhancedSessionHostAsync(bool enabled)
     { Calls.Add($"enhanced {enabled}"); EnhancedSessionHost = enabled; return Task.CompletedTask; }
-    public Task<List<CheckpointRow>> GetCheckpointsAsync(string vmId) => Task.FromResult(CheckpointRows.ToList());
+    public Task<List<CheckpointRow>> GetCheckpointsAsync(string vmId)
+        => Task.FromResult((CheckpointsOf.GetValueOrDefault(vmId) ?? CheckpointRows).ToList());
     public Task CreateCheckpointAsync(string vmName, string checkpointName) { Calls.Add($"checkpoint {vmName} {checkpointName}"); return Task.CompletedTask; }
-    public Task ApplyCheckpointAsync(string vmName, string checkpointId) { Calls.Add($"apply {vmName} {checkpointId}"); return Task.CompletedTask; }
+    public Task ApplyCheckpointAsync(string vmName, string checkpointId)
+    {
+        Calls.Add($"apply {vmName} {checkpointId}");
+        return vmName == ApplyFailsFor ? Task.FromException(new InvalidOperationException("apply failed")) : Task.CompletedTask;
+    }
     public Task RemoveCheckpointAsync(string vmName, string checkpointId, bool withChildren)
     { Calls.Add($"remove-checkpoint {vmName} {checkpointId} {withChildren}"); return Task.CompletedTask; }
     public Task RenameCheckpointAsync(string vmName, string checkpointId, string newName)
@@ -213,7 +237,7 @@ internal sealed class FakeHyperVService : IHyperVService
         CreatedMacs[vmName] = staticMac;
         CreatedFirmware[vmName] = (secureBootTemplate, cloudInit);
         Calls.Add($"create {vmName}");
-        if (AddCreatedVms) Vms.Add(new VirtualMachine { Id = $"ID-{vmName}", Name = vmName, State = "Off" });
+        if (AddCreatedVms) Vms.Add(new VirtualMachine { Id = $"ID-{vmName}", Name = vmName, State = "Off", Notes = notes ?? "" });
         return Task.CompletedTask;
     }
 }

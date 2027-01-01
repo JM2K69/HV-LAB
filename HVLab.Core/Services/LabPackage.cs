@@ -1,0 +1,325 @@
+using System.Text.Json;
+using HVLab.Models;
+using static HVLab.Services.LocalizationService;
+
+namespace HVLab.Services;
+
+/// <summary>
+/// A lab carried to another PC: one folder with its VMs (configuration, disks, checkpoints), each base once, and this
+/// file, which says which network the VMs need. HVLab-Relink imports the VMs and creates the network. The file is
+/// written last: a folder without it is not complete.
+/// </summary>
+public sealed class LabPackage
+{
+    public const string FileName = "hvlab-lab.json", BasesFolder = "Bases";
+
+    public string Name { get; set; } = "";
+    public List<PackageSwitch> Switches { get; set; } = [];
+    public List<string> Vms { get; set; } = [];
+    public List<string> Bases { get; set; } = [];
+
+    private static readonly JsonSerializerOptions Json = new()
+    {
+        PropertyNameCaseInsensitive = true, WriteIndented = true, PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
+        DefaultIgnoreCondition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull,
+    };
+
+    public string ToJson() => JsonSerializer.Serialize(this, Json);
+
+    /// <summary>The carried labs under <paramref name="folder"/>, by the path of their file; an unreadable one is left out.</summary>
+    public static List<(string File, LabPackage Lab)> FindIn(string folder)
+    {
+        var found = new List<(string, LabPackage)>();
+        foreach (var file in VmRelinkService.FindByName(FileName, folder))
+            try
+            {
+                if (JsonSerializer.Deserialize<LabPackage>(File.ReadAllText(file), Json) is { } lab) found.Add((file, lab));
+            }
+            catch (Exception ex) when (ex is JsonException or IOException or UnauthorizedAccessException) { CrashLogger.Log(file, ex); }
+        return found;
+    }
+}
+
+/// <summary>A switch of a carried lab, with its NAT when HV-LAB (or the user) gave it one.</summary>
+public sealed class PackageSwitch
+{
+    public string Name { get; set; } = "";
+    /// <summary>Internal, Private or External (the last one depends on a network card of the PC: it is not created).</summary>
+    public string Type { get; set; } = "Internal";
+    public string? NatName { get; set; }
+    public string? Gateway { get; set; }
+    public int PrefixLength { get; set; } = 24;
+}
+
+/// <summary>One file to copy; <paramref name="Target"/> is relative to the folder of the lab.</summary>
+/// <param name="Owned">A disk of a VM of the lab: nothing may write to it during the copy (a base has other readers).</param>
+public sealed record PackageFile(string Source, string Target, long Bytes, bool Owned);
+
+public sealed record LabPackagePlan(LabPackage Lab, IReadOnlyList<PackageFile> Files, IReadOnlyList<string> Warnings)
+{
+    public long Bytes => Files.Sum(f => f.Bytes);
+}
+
+/// <summary>Writes a lab to a folder (HV-LAB), and creates its network on the other PC (HVLab-Relink).</summary>
+public sealed class LabPackageService(IPowerShellRunner ps, IHyperVService hv, INatService nat)
+{
+    // ─── HV-LAB: to a folder ──────────────────────────────────────────────────
+
+    /// <summary>
+    /// The files of <paramref name="vms"/>, and what the other PC needs to know. Nothing is written. Fails when a file
+    /// is missing, or when a VM cannot be carried (physical disk, two disks of the same name).
+    /// </summary>
+    public async Task<LabPackagePlan> PlanAsync(string name, IReadOnlyList<VirtualMachine> vms)
+    {
+        var script = $$"""
+            Import-Module Hyper-V -ErrorAction Stop
+            $out = foreach ($id in @({{string.Join(", ", vms.Select(v => $"'{PowerShellRunner.Esc(v.Id)}'"))}})) {
+                $vm     = Get-VM -Id $id -ErrorAction Stop
+                $snaps  = @(Get-VMSnapshot -VM $vm)
+                $disks  = @(@(Get-VMHardDiskDrive -VM $vm) + @($snaps | Get-VMHardDiskDrive) | Where-Object Path | ForEach-Object Path | Select-Object -Unique)
+                $seen   = @{}
+                $chain  = foreach ($disk in $disks) {
+                    $p = $disk
+                    while ($p -and -not $seen.ContainsKey($p.ToLowerInvariant())) {
+                        $seen[$p.ToLowerInvariant()] = $true
+                        $p
+                        $p = "$((Get-VHD -Path $p -ErrorAction SilentlyContinue).ParentPath)"
+                    }
+                }
+                [PSCustomObject]@{
+                    Id = "$($vm.Id)"; Name = $vm.Name; State = "$($vm.State)"
+                    Config = $vm.ConfigurationLocation; SnapshotConfig = $vm.SnapshotFileLocation
+                    Snapshots = @($snaps | ForEach-Object { "$($_.Id)" }); Disks = @($disks); Chain = @($chain)
+                    Switches = @(Get-VMNetworkAdapter -VM $vm | Where-Object SwitchName | ForEach-Object SwitchName | Select-Object -Unique)
+                    Tpm = [bool](Get-VMSecurity -VM $vm -ErrorAction SilentlyContinue).TpmEnabled
+                }
+            }
+            ConvertTo-Json -InputObject @($out) -Depth 4 -Compress
+            """;
+        var found = JsonSerializer.Deserialize<List<VmFiles>>(HyperVService.ExtractJson(await ps.RunAsync(script, timeout: TimeSpan.FromMinutes(5)))) ?? [];
+        if (found.Where(v => v.State != "Off").Select(v => v.Name).ToList() is { Count: > 0 } on)
+            throw new InvalidOperationException(T("PKG_ErrOn", string.Join(", ", on)));
+
+        var files   = new Dictionary<string, PackageFile>(StringComparer.OrdinalIgnoreCase);
+        var folders = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { LabPackage.BasesFolder };
+        foreach (var vm in found)
+        {
+            var folder = SafeName(vm.Name);
+            if (!folders.Add(folder)) folders.Add(folder = $"{folder}-{vm.Id[..8]}");   // Hyper-V allows namesakes
+            if (!AddConfiguration(files, Path.Combine(vm.Config, "Virtual Machines"), vm.Id, Path.Combine(folder, "Virtual Machines")))
+                throw new FileNotFoundException(T("PKG_ErrConfig", vm.Name, vm.Config));
+            foreach (var snapshot in vm.Snapshots)
+                if (!AddConfiguration(files, Path.Combine(vm.SnapshotConfig, "Snapshots"), snapshot, Path.Combine(folder, "Snapshots")))
+                    throw new FileNotFoundException(T("PKG_ErrConfig", vm.Name, vm.SnapshotConfig));
+            foreach (var disk in vm.Disks) AddDisk(files, vm.Name, disk, Path.Combine(folder, "Virtual Hard Disks"), owned: true);
+        }
+        // What is left of the chains is shared: each base once
+        var own = files.Count;
+        foreach (var vm in found)
+            foreach (var disk in vm.Chain) AddDisk(files, vm.Name, disk, LabPackage.BasesFolder, owned: false);
+
+        var lab = new LabPackage
+        {
+            Name = name, Vms = found.Select(v => v.Name).ToList(),
+            Bases = files.Values.Skip(own).Select(f => Path.GetFileName(f.Target)).ToList(),
+            Switches = await SwitchesAsync(found.SelectMany(v => v.Switches).Distinct(StringComparer.OrdinalIgnoreCase)),
+        };
+        var warnings = new List<string>();
+        if (found.Where(v => v.Tpm).Select(v => v.Name).ToList() is { Count: > 0 } tpm) warnings.Add(T("PKG_WarnTpm", string.Join(", ", tpm)));
+        if (lab.Switches.Where(s => s.Type == "External").Select(s => s.Name).ToList() is { Count: > 0 } external)
+            warnings.Add(T("PKG_WarnExternal", string.Join(", ", external)));
+        return new(lab, files.Values.ToList(), warnings);
+    }
+
+    /// <summary>What the script says of a VM (the property names are the ones of its JSON).</summary>
+    private sealed class VmFiles
+    {
+        public string Id { get; set; } = "";
+        public string Name { get; set; } = "";
+        public string State { get; set; } = "";
+        public string Config { get; set; } = "";
+        public string SnapshotConfig { get; set; } = "";
+        public List<string> Snapshots { get; set; } = [];
+        public List<string> Disks { get; set; } = [];
+        public List<string> Chain { get; set; } = [];
+        public List<string> Switches { get; set; } = [];
+        public bool Tpm { get; set; }
+    }
+
+    private static string SafeName(string name)
+        => string.Concat(name.Select(c => Path.GetInvalidFileNameChars().Contains(c) ? '-' : c)).TrimEnd('.', ' ') is { Length: > 0 } safe ? safe : "VM";
+
+    /// <summary>The files of a configuration (id.vmcx, .vmrs, .vmgs) and its folder of that name, if any; false without a .vmcx.</summary>
+    private static bool AddConfiguration(Dictionary<string, PackageFile> files, string source, string id, string target)
+    {
+        if (!Directory.Exists(source)) return false;
+        var found = Directory.GetFiles(source, id + ".*").ToList();
+        if (!found.Any(f => Path.GetExtension(f).Equals(".vmcx", StringComparison.OrdinalIgnoreCase))) return false;
+        if (Path.Combine(source, id) is var folder && Directory.Exists(folder))
+            found.AddRange(Directory.GetFiles(folder, "*", SearchOption.AllDirectories));
+        foreach (var file in found)
+            files[file] = new(file, Path.Combine(target, Path.GetRelativePath(source, file)), new FileInfo(file).Length, Owned: false);
+        return true;
+    }
+
+    private static void AddDisk(Dictionary<string, PackageFile> files, string vm, string disk, string folder, bool owned)
+    {
+        if (files.ContainsKey(disk)) return;
+        if (!VmRelinkService.DiskExtensions.Contains(Path.GetExtension(disk), StringComparer.OrdinalIgnoreCase))
+            throw new InvalidOperationException(T("PKG_ErrDisk", vm, disk));
+        if (!File.Exists(disk)) throw new FileNotFoundException(T("PKG_ErrDiskMissing", vm, disk));
+        var target = Path.Combine(folder, Path.GetFileName(disk));
+        // HVLab-Relink finds the disks by their name: two of the same name in one folder could not be told apart
+        if (files.Values.FirstOrDefault(f => f.Target.Equals(target, StringComparison.OrdinalIgnoreCase)) is { } twin)
+            throw new InvalidOperationException(T("PKG_ErrSameName", vm, twin.Source, disk));
+        files[disk] = new(disk, target, new FileInfo(disk).Length, owned);
+    }
+
+    /// <summary>The switches of the VMs, but the Default Switch of Windows, which every PC has.</summary>
+    private async Task<List<PackageSwitch>> SwitchesAsync(IEnumerable<string> names)
+    {
+        var wanted = names.ToList();
+        var nats   = await nat.GetNatNetworksAsync();
+        var hosts  = await hv.GetHostAddressesAsync();
+        return (await hv.GetVirtualSwitchesAsync()).Where(s => !s.IsDefaultSwitch && wanted.Contains(s.Name, StringComparer.OrdinalIgnoreCase)).Select(s =>
+        {
+            var network = nats.FirstOrDefault(n => n.SwitchName.Equals(s.Name, StringComparison.OrdinalIgnoreCase));
+            var gateway = network is null ? null : hosts.GetValueOrDefault(NatService.HostCard(s.Name));
+            return new PackageSwitch
+            {
+                Name = s.Name, Type = s.SwitchType, Gateway = gateway, NatName = gateway is null ? null : network!.Name,
+                PrefixLength = int.TryParse(network?.InternalIPInterfaceAddressPrefix.Split('/').LastOrDefault(), out var p) ? p : 24,
+            };
+        }).ToList();
+    }
+
+    /// <summary>
+    /// Copies the files of <paramref name="plan"/> to a new folder named after the lab, under
+    /// <paramref name="destination"/>; returns its path. The disks of the VMs are held until the end, so none of them
+    /// starts meanwhile. Nothing of the lab changes; a copy that fails or is cancelled leaves nothing behind.
+    /// </summary>
+    public async Task<string> ExportAsync(LabPackagePlan plan, string destination, IProgress<string>? progress = null, CancellationToken ct = default)
+    {
+        CheckSpace(plan, destination);
+        var root = FreeFolder(destination, SafeName(plan.Lab.Name));
+        var held = new List<FileStream>();
+        try
+        {
+            foreach (var f in plan.Files.Where(f => f.Owned))
+                held.Add(new FileStream(f.Source, FileMode.Open, FileAccess.Read, FileShare.Read, 4096, FileOptions.Asynchronous | FileOptions.SequentialScan));
+            Directory.CreateDirectory(root);
+            long done = 0;
+            var shown = -1;
+            foreach (var f in plan.Files)
+            {
+                var source = held.FirstOrDefault(h => h.Name.Equals(f.Source, StringComparison.OrdinalIgnoreCase));
+                await CopyAsync(f, source, Path.Combine(root, f.Target), bytes =>
+                {
+                    done += bytes;
+                    var percent = plan.Bytes == 0 ? 100 : (int)(done * 100 / plan.Bytes);
+                    if (percent == shown) return;
+                    shown = percent;
+                    progress?.Report(T("PKG_Copying", percent, Size(plan.Bytes), Path.GetFileName(f.Source)));
+                }, ct);
+            }
+            await File.WriteAllTextAsync(Path.Combine(root, LabPackage.FileName), plan.Lab.ToJson(), ct);
+            return root;
+        }
+        catch
+        {
+            // Only this folder, which did not exist before
+            try { if (Directory.Exists(root)) Directory.Delete(root, recursive: true); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { CrashLogger.Log(root, ex); }
+            throw;
+        }
+        finally { foreach (var h in held) h.Dispose(); }
+    }
+
+    /// <summary>1536 MB → "1.5 GB", in the number format of the language.</summary>
+    public static string Size(long bytes) => T("PKG_Size", Math.Round(bytes / 1024d / 1024 / 1024, 1));
+
+    private static async Task CopyAsync(PackageFile file, FileStream? held, string target, Action<int> copied, CancellationToken ct)
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+        var source = held ?? new FileStream(file.Source, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, 4096,
+                                            FileOptions.Asynchronous | FileOptions.SequentialScan);
+        try
+        {
+            // The room is taken first: a full drive says so at once, not at the end
+            await using var output = new FileStream(target, new FileStreamOptions
+            {
+                Mode = FileMode.CreateNew, Access = FileAccess.Write, Share = FileShare.None, BufferSize = 0,
+                Options = FileOptions.Asynchronous, PreallocationSize = source.Length,
+            });
+            var buffer = new byte[4 * 1024 * 1024];
+            int read;
+            while ((read = await source.ReadAsync(buffer, ct)) > 0)
+            {
+                await output.WriteAsync(buffer.AsMemory(0, read), ct);
+                copied(read);
+            }
+            output.Flush(flushToDisk: true);   // the drive may be unplugged right after
+        }
+        finally { if (held is null) await source.DisposeAsync(); }
+    }
+
+    private static void CheckSpace(LabPackagePlan plan, string destination)
+    {
+        if (!Directory.Exists(destination)) throw new DirectoryNotFoundException(T("RLK_ErrFolderMissing", destination));
+        if (Path.GetPathRoot(Path.GetFullPath(destination)) is not { Length: > 0 } root || root.StartsWith(@"\\", StringComparison.Ordinal)) return;
+        var drive = new DriveInfo(root);
+        if (drive.AvailableFreeSpace < plan.Bytes) throw new IOException(T("PKG_ErrSpace", root, Size(plan.Bytes), Size(drive.AvailableFreeSpace)));
+        if (drive.DriveFormat.StartsWith("FAT", StringComparison.OrdinalIgnoreCase) && plan.Files.Any(f => f.Bytes > uint.MaxValue))
+            throw new IOException(T("PKG_ErrFat", root, drive.DriveFormat));
+    }
+
+    private static string FreeFolder(string destination, string name)
+    {
+        var folder = Path.Combine(destination, name);
+        for (var i = 2; Path.Exists(folder); i++) folder = Path.Combine(destination, $"{name}-{i}");
+        return folder;
+    }
+
+    // ─── HVLab-Relink: the network on the other PC ────────────────────────────
+
+    /// <summary>
+    /// The switches and NATs of a carried lab against this host, with the actions of a lab plan
+    /// (<see cref="LabBlueprintService.Create"/>, Exists, Warning, Missing). Nothing is created.
+    /// </summary>
+    public async Task<List<LabStep>> PlanNetworkAsync(LabPackage lab)
+    {
+        var steps = new List<LabStep>();
+        var here  = await hv.GetVirtualSwitchesAsync();
+        foreach (var s in lab.Switches.Where(s => !string.IsNullOrWhiteSpace(s.Name)))
+        {
+            var existing = here.FirstOrDefault(h => h.Name.Equals(s.Name, StringComparison.OrdinalIgnoreCase));
+            steps.Add(existing is not null ? new("switch", s.Name, LabBlueprintService.Exists, "")
+                    : s.Type == "External"  ? new("switch", s.Name, LabBlueprintService.Warning, T("PKG_External"))
+                    :                         new("switch", s.Name, LabBlueprintService.Create, T(s.Type == "Private" ? "PKG_Private" : "LAB_InternalSwitch")));
+            if (s.Gateway is null || s.Type != "Internal") continue;
+            if (NatOf(s) is not { } n) steps.Add(new("nat", NatNameOf(s), LabBlueprintService.Missing, T("SW_ErrInvalidGateway")));
+            else if (await LabBlueprintService.PlanNatAsync(hv, nat, s.Name, NatNameOf(s), n, existing) is { } step) steps.Add(step);
+        }
+        return steps;
+    }
+
+    /// <summary>Creates what <see cref="PlanNetworkAsync"/> says; refuses when a part of it cannot be created.</summary>
+    public async Task CreateNetworkAsync(LabPackage lab)
+    {
+        var plan = await PlanNetworkAsync(lab);
+        if (plan.FirstOrDefault(s => s.Action == LabBlueprintService.Missing) is { } missing) throw new InvalidOperationException(missing.Detail);
+        foreach (var s in lab.Switches)
+        {
+            if (plan.Any(p => p.Kind == "switch" && p.Name == s.Name && p.Action == LabBlueprintService.Create))
+                await (s.Type == "Private" ? hv.CreatePrivateSwitchAsync(s.Name) : hv.CreateInternalSwitchAsync(s.Name));
+            if (NatOf(s) is { } n && plan.Any(p => p.Kind == "nat" && p.Name == NatNameOf(s) && p.Action == LabBlueprintService.Create))
+                await nat.CreateNatNetworkAsync(s.Name, NatNameOf(s), n.Gateway, n.PrefixLength);
+        }
+    }
+
+    private static string NatNameOf(PackageSwitch s) => s.NatName is { Length: > 0 } name ? name : $"{s.Name}-NAT";
+
+    /// <summary>The NAT of the file, which anyone could have edited: null when its gateway is not an address.</summary>
+    private static LabNat? NatOf(PackageSwitch s)
+        => NatService.NormalizeGateway(s.Gateway, s.PrefixLength) is { } gateway ? new LabNat { Gateway = gateway, PrefixLength = s.PrefixLength } : null;
+}

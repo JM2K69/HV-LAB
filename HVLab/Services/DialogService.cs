@@ -55,6 +55,31 @@ public sealed class DialogService(Func<XamlRoot?>? root = null) : IDialogService
         return (confirmed, confirmed && optionLabel is not null && option.IsChecked == true);
     }
 
+    public async Task<(int Index, bool Option)?> PickAsync(string title, string content, string label, IReadOnlyList<string> items,
+                                                           string primaryButtonText, string? optionLabel, bool optionDefault)
+    {
+        var xamlRoot = Root;
+        if (xamlRoot is null || items.Count == 0) return null;
+
+        var list = new ComboBox { Header = label, ItemsSource = items, SelectedIndex = 0, HorizontalAlignment = HorizontalAlignment.Stretch };
+        var option = new CheckBox { Content = optionLabel, IsChecked = optionDefault };
+        var body = new StackPanel { Spacing = 12 };
+        body.Children.Add(new TextBlock { Text = content, TextWrapping = Microsoft.UI.Xaml.TextWrapping.Wrap });
+        body.Children.Add(list);
+        if (optionLabel is not null) body.Children.Add(option);
+        var dialog = new ContentDialog
+        {
+            Title             = title,
+            Content           = new ScrollViewer { Content = body, MaxHeight = 420 },
+            PrimaryButtonText = primaryButtonText,
+            CloseButtonText   = LocalizationService.Instance["Btn_Cancel"],
+            DefaultButton     = ContentDialogButton.Close,
+            XamlRoot          = xamlRoot,
+        };
+        return await dialog.ShowAsync() == ContentDialogResult.Primary
+            ? (list.SelectedIndex, optionLabel is not null && option.IsChecked == true) : null;
+    }
+
     public async Task<string?> PromptAsync(string title, string label, string initialValue, bool allowEmpty = false)
     {
         var xamlRoot = Root;

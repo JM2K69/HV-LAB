@@ -57,6 +57,7 @@ The **⋯** menu holds the other actions. A right-click on the row, or the menu 
 | Reset | Hard reset |
 | Save state / Pause / Resume | Hyper-V saved and paused states |
 | Export as blueprint | Writes this VM, or the selected VMs when the row is part of a multi-selection, to a [blueprint](labs.md#export-vms-as-a-blueprint) |
+| Carry to another PC… | Copies this VM, or the selected VMs, with their base and their network: see [Carry a lab](labs.md#carry-a-lab) |
 | Settings… | Opens the VM window on its **Settings** tab |
 | Delete | See [Delete a VM](#delete-a-vm) |
 
@@ -149,11 +150,21 @@ Select several VMs with ++ctrl++ or ++shift++. A bar then acts on all of them:
 |---|---|
 | Start, Shut down, Turn off | The power action on each VM |
 | Start in sequence | Starts the selected stopped VMs one by one, in name order (`01-DC`, `02-SRV`…). Each VM waits up to 3 minutes for the heartbeat of the previous one. |
-| Export as blueprint | Writes the selected VMs to a [blueprint](labs.md#export-vms-as-a-blueprint) |
 | Lab checkpoint… | Asks for a name, then gives every selected VM a checkpoint with that same name. Running VMs are paused while it is taken, then resume. |
-| Group…, Remove from group | Hyper-V VM groups |
-| Tags… | Tags of the selected VMs (see below) |
+| Reset the lab… | Takes every selected VM back to the same checkpoint (see below) |
+| More > Group…, Remove from group | Hyper-V VM groups |
+| More > Tags… | Tags of the selected VMs (see below) |
+| More > Export as blueprint | Writes the selected VMs to a [blueprint](labs.md#export-vms-as-a-blueprint) |
+| More > Carry to another PC… | Copies the selected VMs, with their base and their network, to a folder: see [Carry a lab](labs.md#carry-a-lab) |
 | Delete | Deletes the stopped VMs, after a confirmation |
+
+**Reset the lab…** puts a lab back in the state of a **lab checkpoint**, for example between two classes:
+
+1. HV-LAB offers the checkpoints whose name exists on **every** selected VM, the newest first. If a VM has none, the error banner names it.
+2. The VMs that are on are turned off, then all of them go back to the chosen checkpoint. Everything done in them since then is lost; the checkpoint stays, and can be used again.
+3. **Then start the VMs, by name**, ticked when a VM was on, starts them again like **Start in sequence**.
+
+If a VM does not turn off, none of them goes back: a lab whose VMs do not have the same date loses the trust between the domain controller and its members. For a lab with a domain, select the controller **and** its members, then check the result with [Start and check](labs.md#start-and-check).
 
 **Groups** are Hyper-V VM groups:
 

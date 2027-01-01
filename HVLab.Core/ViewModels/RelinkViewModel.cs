@@ -18,6 +18,8 @@ public partial class RelinkItem : ObservableObject
     public required IReadOnlyList<string> Details { get; init; }
     /// <summary>The VM to import (import mode); null for repaired VMs and for the other disks of the folder.</summary>
     public RecoveredVm? Vm { get; init; }
+    /// <summary>The network of a lab carried by HV-LAB (import mode): its switches and NATs, created before the VMs.</summary>
+    public LabPackage? Network { get; init; }
     public required IReadOnlyList<LinkRepair> Repairs { get; init; }
 
     [ObservableProperty]
@@ -46,10 +48,12 @@ public partial class RelinkViewModel : ObservableObject
 {
     private readonly IVmRelinkService _service;
     private readonly IDialogService? _dialogs;
+    private readonly LabPackageService? _packages;
 
-    public RelinkViewModel(IVmRelinkService service, IDialogService? dialogs, string defaultBases)
+    public RelinkViewModel(IVmRelinkService service, IDialogService? dialogs, string defaultBases, LabPackageService? packages = null)
     {
         _service = service;
+        _packages = packages;
         _dialogs = dialogs;
         basesFolder = defaultBases;
         Items.CollectionChanged += (_, _) =>
@@ -203,6 +207,7 @@ public partial class RelinkViewModel : ObservableObject
 
     private async Task BuildImportItemsAsync(string folder, List<string> bases)
     {
+        var created = await AddNetworksAsync(folder);
         var (vms, repairs) = await VmRelinkService.AnalyzeImportAsync(_service, folder, bases);
         foreach (var vm in vms)
         {
@@ -211,7 +216,7 @@ public partial class RelinkViewModel : ObservableObject
             {
                 Title = vm.Name,
                 Subtitle = vm.ConfigPath,
-                Details = [.. own.SelectMany(RepairLines), .. vm.Issues.Select(i => IssueLine(i, folder))],
+                Details = [.. own.SelectMany(RepairLines), .. vm.Issues.Select(i => IssueLine(i, vm, folder, created))],
                 Vm = vm,
                 Repairs = own,
             };
@@ -229,6 +234,41 @@ public partial class RelinkViewModel : ObservableObject
             else item.SetStatus(RelinkItemStatus.Blocked, T("RLKUI_Blocked"));
             Add(item);
         }
+    }
+
+    /// <summary>
+    /// One item per lab carried by HV-LAB in the folder, before its VMs: the switches and NATs to create. Returns the
+    /// names of the switches that will be.
+    /// </summary>
+    private async Task<HashSet<string>> AddNetworksAsync(string folder)
+    {
+        var created = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        if (_packages is null) return created;
+        foreach (var (file, lab) in LabPackage.FindIn(folder))
+        {
+            var steps = await _packages.PlanNetworkAsync(lab);
+            if (steps.Count == 0) continue;
+            var item = new RelinkItem
+            {
+                Title = T("RLKUI_LabNetwork", lab.Name), Subtitle = file, Details = [.. steps.Select(NetworkLine)], Repairs = [], Network = lab,
+            };
+            if (steps.Any(s => s.Action == LabBlueprintService.Missing)) item.SetStatus(RelinkItemStatus.Blocked, T("RLKUI_Blocked"));
+            else if (steps.Any(s => s.Action == LabBlueprintService.Create))
+            {
+                Ready(item);
+                created.UnionWith(steps.Where(s => s.Kind == "switch" && s.Action == LabBlueprintService.Create).Select(s => s.Name));
+            }
+            else item.SetStatus(RelinkItemStatus.Registered, T("RLKUI_NetworkThere"));
+            Add(item);
+        }
+        return created;
+    }
+
+    /// <summary>"Switch LAB: to create (internal switch)": also printed by the console.</summary>
+    internal static string NetworkLine(LabStep step)
+    {
+        var line = T("RLKUI_NetworkStep", Instance.Display("LAB_Kind_", step.Kind), step.Name, Instance.Display("RLKUI_Network_", step.Action));
+        return step.Detail.Length > 0 ? $"{line} ({step.Detail})" : line;
     }
 
     private async Task BuildRepairItemsAsync(List<string> bases)
@@ -272,17 +312,19 @@ public partial class RelinkViewModel : ObservableObject
     private static IEnumerable<string> RepairLines(LinkRepair r)
     {
         yield return T("RLKUI_Disk", r.Link.Disk);
-        yield return T("RLKUI_MissingParent", r.Link.MissingParent);
+        yield return T(r.Link.WrongParent ? "RLKUI_WrongParent" : "RLKUI_MissingParent", r.Link.MissingParent);
         yield return r.Found ? T("RLKUI_FoundParent", r.NewParent)
                    : r.Ambiguous ? T("RLKUI_Ambiguous", string.Join(", ", r.Candidates))
                    : T("RLKUI_NotFound");
+        if (!r.Found && r.OtherDisks.Count > 0) yield return T("RLKUI_SameName", string.Join(", ", r.OtherDisks));
     }
 
-    private static string IssueLine(VmIssue issue, string folder) => issue.Kind switch
+    private static string IssueLine(VmIssue issue, RecoveredVm vm, string folder, HashSet<string> created) => issue.Kind switch
     {
+        VmIssueKind.Network when issue.Path is { } name && created.Contains(name) => T("RLKUI_NetworkLab", name),
         VmIssueKind.Network => T("RLKUI_Network", issue.Message),
         VmIssueKind.Dvd     => T("RLKUI_Dvd", issue.Path ?? issue.Message),
-        VmIssueKind.Disk    => VmRelinkService.MovedDisk(issue, folder) is { } moved
+        VmIssueKind.Disk    => VmRelinkService.MovedDisk(issue, vm, folder) is { } moved
                                    ? T("RLKUI_DiskMoved", moved) : T("RLKUI_DiskMissing", issue.Path ?? issue.Message),
         VmIssueKind.Group   => T("RLKUI_Group", issue.Message),
         VmIssueKind.Memory  => T("RLKUI_Memory", issue.Message),
@@ -301,6 +343,8 @@ public partial class RelinkViewModel : ObservableObject
         if (selected.Count == 0) return;
         var links = selected.Sum(i => i.Repairs.Count);
         var text = IsImportMode ? T("RLKUI_ConfirmImport", selected.Count(i => i.Vm is not null), links) : T("RLKUI_ConfirmRepair", links);
+        foreach (var item in selected.Where(i => i.Network is not null))
+            text += Environment.NewLine + Environment.NewLine + T("RLKUI_ConfirmNetwork", item.Network!.Name);
         // Dropping the memory of a checkpoint cannot be undone: said again before anything is changed
         var memory = selected.SelectMany(i => i.Vm?.Issues ?? []).Where(i => i.Kind == VmIssueKind.Memory).Select(i => i.Message).Distinct().ToList();
         if (memory.Count > 0) text += Environment.NewLine + Environment.NewLine + T("RLKUI_ConfirmMemory", string.Join(" ; ", memory));
@@ -319,7 +363,12 @@ public partial class RelinkViewModel : ObservableObject
                 try
                 {
                     foreach (var r in item.Repairs) await _service.RelinkAsync(r.Link.Disk, r.NewParent!);
-                    if (item.Vm is not null)
+                    if (item.Network is not null)
+                    {
+                        await _packages!.CreateNetworkAsync(item.Network);
+                        item.SetStatus(RelinkItemStatus.Done, T("RLKUI_NetworkCreated"));
+                    }
+                    else if (item.Vm is not null)
                     {
                         await _service.ImportAsync(item.Vm.ConfigPath, folder, switchName);
                         item.SetStatus(RelinkItemStatus.Done, T("RLKUI_Imported"));
@@ -331,6 +380,10 @@ public partial class RelinkViewModel : ObservableObject
                 {
                     item.SetStatus(RelinkItemStatus.Failed, ex.Message);
                     failed++;
+                    if (item.Network is null) continue;
+                    // The VMs would be imported disconnected: they stay ready, for another try or without the network
+                    foreach (var rest in selected.Where(i => i.Status == RelinkItemStatus.Ready)) rest.StatusText = T("RLKUI_Ready");
+                    break;
                 }
             }
         }

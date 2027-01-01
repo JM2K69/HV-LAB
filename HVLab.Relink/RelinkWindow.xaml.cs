@@ -17,12 +17,15 @@ public sealed partial class RelinkWindow : Window
     private const int MinWidth = 800, MinHeight = 600;
 
     private readonly PowerShellRunner _runner = new();
+    private readonly HyperVService _hyperV;
 
     public RelinkViewModel ViewModel { get; }
 
     public RelinkWindow(AppSettings settings)
     {
-        ViewModel = new RelinkViewModel(new VmRelinkService(_runner), new DialogService(() => Content?.XamlRoot), settings.BaseImagesFolder);
+        _hyperV = new HyperVService(_runner);
+        ViewModel = new RelinkViewModel(new VmRelinkService(_runner), new DialogService(() => Content?.XamlRoot), settings.BaseImagesFolder,
+                                        new LabPackageService(_runner, _hyperV, new NatService(_runner)));
         _runner.Warmup();   // Hyper-V loads while the window shows
         InitializeComponent();
         // Theme of HV-LAB, on the root (as the app does): System, Light or Dark
@@ -46,7 +49,11 @@ public sealed partial class RelinkWindow : Window
             ApplyTitleBar(RootGrid.ActualTheme);
             await ViewModel.LoadSwitchesAsync();
         };
-        Closed += (_, _) => _runner.Dispose();
+        Closed += (_, _) =>
+        {
+            _hyperV.Dispose();
+            _runner.Dispose();
+        };
     }
 
     private void ApplyTitleBar(ElementTheme theme)

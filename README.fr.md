@@ -26,9 +26,10 @@ Application de bureau **WinUI 3 / .NET 10** pour monter et faire tourner des lab
   - automatisation des VM Windows : exécuter une commande PowerShell (PowerShell Direct, sans réseau) ou copier un fichier dans la VM ;
   - arbre des points de contrôle (créer, appliquer, renommer, supprimer), paramètres après création (CPU, virtualisation imbriquée, mémoire, ISO, commutateur, VLAN) ;
   - sélection multiple, groupes de VM Hyper-V, suppression avec les disques de la VM (jamais l'image de base) ;
-  - opérations de lab sur une sélection : démarrage en séquence (par nom, chaque VM attendant le signal de vie de la précédente), un point de contrôle pour tout le lab ;
+  - opérations de lab sur une sélection : démarrage en séquence (par nom, chaque VM attendant le signal de vie de la précédente), un point de contrôle pour tout le lab, et le retour à ce point en un clic ;
+  - emporter un lab sur un autre PC : ses VM, leur base et son réseau dans un dossier, que HV-LAB Relink importe ;
   - VM désignées par leur GUID Hyper-V, donc deux VM de même nom ne sont jamais confondues ; une seule action à la fois par VM.
-- **Page Labs** : composez un lab entier dans un formulaire (commutateur, NAT, domaine, VM avec leur image de base, taille, IP fixe et jonction au domaine) ; HV-LAB génère le blueprint JSON, montre le plan, puis déploie seulement ce qui manque et regroupe les VM. Une VM cochée contrôleur de domaine est créée en premier et promue (AD DS et DNS) avant que ses membres rejoignent le domaine. Des VM existantes s'exportent en blueprint.
+- **Page Labs** : composez un lab entier dans un formulaire (commutateur, NAT, domaine, VM avec leur image de base, taille, IP fixe et jonction au domaine) ; HV-LAB génère le blueprint JSON, montre le plan, puis déploie seulement ce qui manque et regroupe les VM. Une VM cochée contrôleur de domaine est créée en premier et promue (AD DS et DNS) avant que ses membres rejoignent le domaine. Chaque VM peut exécuter vos commandes (IIS, unités d'organisation, utilisateurs…), **Démarrer et vérifier** dit si chaque VM est prête (installation, adresse, domaine, SSH), et un déploiement peut être annulé. Des VM existantes s'exportent en blueprint.
 - **Quick VM** : tailles prédéfinies, disque vierge ou différentiel, Gen 1/2, Secure Boot, PXE, création en série (`PREFIXE-01…nn`).
 - **Créer une VM** : disque différentiel issu d'une image de base, avec `unattend.xml` injecté :
   - nom d'ordinateur, mot de passe administrateur (obligatoire) et ouverture de session automatique optionnelle ;
@@ -59,7 +60,7 @@ Application de bureau **WinUI 3 / .NET 10** pour monter et faire tourner des lab
   - états vides et bandeaux d'erreur ;
   - noms accessibles sur les boutons, Ctrl+F pour rechercher, F5 pour actualiser, Suppr pour supprimer la sélection.
 - **Interface français / anglais**, changement de langue instantané.
-- **HV-LAB Relink** (sa propre fenêtre dans le menu Démarrer, installée avec l'application ; `HVLab-Relink-Cli.exe` pour les scripts) : importe dans Hyper-V les VM d'un dossier récupéré, après avoir relié leurs disques différentiels aux bases là où elles sont maintenant (Hyper-V vérifie que c'est la même base), ou répare les VM enregistrées dont la base a changé de dossier. Rien n'est modifié avant **Appliquer**.
+- **HV-LAB Relink** (sa propre fenêtre dans le menu Démarrer, installée avec l'application ; `HVLab-Relink-Cli.exe` pour les scripts) : importe dans Hyper-V les VM d'un dossier récupéré, après avoir relié leurs disques différentiels aux bases là où elles sont maintenant (une base du même nom construite séparément est écartée), ou répare les VM enregistrées dont la base a changé de dossier. Rien n'est modifié avant **Appliquer**.
 - **Mises à jour** : au démarrage, une release GitHub plus récente est proposée dans une fenêtre ; la mise à jour est téléchargée, son empreinte SHA-256 vérifiée, puis installée, et l'application redémarre (Paramètres > Mises à jour pour rechercher tout de suite ou désactiver).
 
 Toutes les opérations longues sont annulables. Les saisies sont validées avant d'atteindre PowerShell, et aucun script n'est écrit dans `%TEMP%`.

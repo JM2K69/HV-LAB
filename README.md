@@ -26,9 +26,10 @@ A **WinUI 3 / .NET 10** desktop application to build and run Microsoft Hyper-V l
   - guest automation for Windows VMs: run a PowerShell command (PowerShell Direct, no network needed) or copy a file into the VM;
   - checkpoint tree (create, apply, rename, delete), settings after creation (CPU, nested virtualization, memory, ISO, switch, VLAN);
   - multi-select, Hyper-V VM groups, delete with the VM's own disks (never the base image);
-  - lab operations on a selection: start in sequence (by name, each VM waiting for the previous one's heartbeat), one checkpoint for the whole lab;
+  - lab operations on a selection: start in sequence (by name, each VM waiting for the previous one's heartbeat), one checkpoint for the whole lab, and back to it in one click;
+  - carry a lab to another PC: its VMs, their base and its network in one folder, which HV-LAB Relink imports;
   - VMs addressed by their Hyper-V GUID, so VMs with the same name are never confused; each VM runs one action at a time.
-- **Labs page**: compose a whole lab in a form (switch, NAT, domain, VMs with their base image, size, static IP and domain join); HV-LAB generates the JSON blueprint, shows the plan, and deploys only what is missing, then groups the VMs. A VM ticked as domain controller is created first and promoted (AD DS and DNS) before its members join the domain. Existing VMs export to a blueprint.
+- **Labs page**: compose a whole lab in a form (switch, NAT, domain, VMs with their base image, size, static IP and domain join); HV-LAB generates the JSON blueprint, shows the plan, and deploys only what is missing, then groups the VMs. A VM ticked as domain controller is created first and promoted (AD DS and DNS) before its members join the domain. Each VM can run commands of yours (IIS, organizational units, users…), **Start and check** says whether every VM is ready (setup, address, domain, SSH), and a deployment can be cancelled. Existing VMs export to a blueprint.
 - **Quick VM**: size presets, blank disk or differencing disk, Gen 1/2, Secure Boot, PXE, bulk creation (`PREFIX-01…nn`).
 - **Create VM**: differencing disk from a base image with an injected `unattend.xml`:
   - computer name, administrator password (required) and optional auto-logon;
@@ -59,7 +60,7 @@ A **WinUI 3 / .NET 10** desktop application to build and run Microsoft Hyper-V l
   - empty states and error banners;
   - accessible names on buttons, Ctrl+F to search, F5 to refresh, Del to delete the selection.
 - **French / English** interface, switchable live.
-- **HV-LAB Relink** (its own window in the Start menu, installed with the app; `HVLab-Relink-Cli.exe` for scripts): imports into Hyper-V the VMs of a recovered folder, after pointing their differencing disks at the base images where they now are (Hyper-V checks it is the same base), or repairs registered VMs whose base moved. Nothing changes before **Apply**.
+- **HV-LAB Relink** (its own window in the Start menu, installed with the app; `HVLab-Relink-Cli.exe` for scripts): imports into Hyper-V the VMs of a recovered folder, after pointing their differencing disks at the base images where they now are (a base of the same name built separately is left out), or repairs registered VMs whose base moved. Nothing changes before **Apply**.
 - **Updates**: at startup, a newer GitHub release is offered in a popup; the update is downloaded, its SHA-256 checked, then installed, and the app starts again (Settings > Updates to check now or turn it off).
 
 All long operations can be cancelled, all inputs are validated before reaching PowerShell, and scripts are never written to `%TEMP%`.

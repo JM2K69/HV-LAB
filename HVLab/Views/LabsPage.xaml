@@ -66,6 +66,13 @@
         <!-- Progress, errors, success -->
         <StackPanel Grid.Row="1" Spacing="8">
             <ProgressBar IsIndeterminate="True" Visibility="{x:Bind ViewModel.IsLoading, Mode=OneWay}"/>
+            <InfoBar Severity="Informational" IsClosable="False" IsOpen="{x:Bind ViewModel.IsWorking, Mode=OneWay}"
+                     Message="{x:Bind ViewModel.Status, Mode=OneWay}">
+                <InfoBar.ActionButton>
+                    <Button Command="{x:Bind ViewModel.CancelWorkCommand}"
+                            Content="{Binding [LABS_Cancel], Source={StaticResource Loc}}"/>
+                </InfoBar.ActionButton>
+            </InfoBar>
             <InfoBar Severity="Error" IsClosable="True" CloseButtonCommand="{x:Bind ViewModel.DismissErrorCommand}"
                      IsOpen="{x:Bind ViewModel.HasError, Mode=OneWay}"
                      Title="{Binding [Err_Title], Source={StaticResource Loc}}"
@@ -342,6 +349,15 @@
                                                          AcceptsReturn="True" TextWrapping="NoWrap" Height="96"
                                                          FontFamily="Consolas" FontSize="12"
                                                          PlaceholderText="{Binding [LABS_NonePlaceholder], Source={StaticResource Loc}}"/>
+
+                                                <!-- Line 4 (Windows): PowerShell run by the deployment once Windows is installed -->
+                                                <TextBox Grid.Row="3" Grid.Column="1" Grid.ColumnSpan="4"
+                                                         Header="{Binding [LABS_WinCommands], Source={StaticResource Loc}}"
+                                                         ToolTipService.ToolTip="{Binding [LABS_WinCommandsTip], Source={StaticResource Loc}}"
+                                                         Text="{x:Bind Commands, Mode=TwoWay}" Visibility="{x:Bind IsWindows, Mode=OneWay}"
+                                                         AcceptsReturn="True" TextWrapping="NoWrap" Height="96"
+                                                         FontFamily="Consolas" FontSize="12"
+                                                         PlaceholderText="{Binding [LABS_NonePlaceholder], Source={StaticResource Loc}}"/>
                                             </Grid>
                                         </Border>
                                     </DataTemplate>
@@ -396,6 +412,50 @@
                         </StackPanel>
                     </Border>
 
+                    <!-- State: the lab started, and each VM checked -->
+                    <Border Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                            BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                            BorderThickness="1" CornerRadius="8" Padding="20,16">
+                        <StackPanel Spacing="12">
+                            <Grid>
+                                <TextBlock Text="{Binding [CHK_Title], Source={StaticResource Loc}}" Style="{StaticResource BodyStrongTextBlockStyle}"
+                                           VerticalAlignment="Center"/>
+                                <Button HorizontalAlignment="Right" Command="{x:Bind ViewModel.CheckLabCommand}"
+                                        IsEnabled="{x:Bind ViewModel.IsIdle, Mode=OneWay}">
+                                    <StackPanel Orientation="Horizontal" Spacing="8">
+                                        <FontIcon Glyph="&#xE768;" FontSize="12"/>
+                                        <TextBlock Text="{Binding [CHK_Start], Source={StaticResource Loc}}"/>
+                                    </StackPanel>
+                                </Button>
+                            </Grid>
+                            <TextBlock Text="{Binding [CHK_Hint], Source={StaticResource Loc}}" TextWrapping="Wrap"
+                                       Style="{StaticResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                       Visibility="{x:Bind helpers:Display.CollapsedWhen(ViewModel.HasChecks), Mode=OneWay}"/>
+                            <ItemsControl ItemsSource="{x:Bind ViewModel.Checks}" Visibility="{x:Bind ViewModel.HasChecks, Mode=OneWay}">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate x:DataType="vm:LabPlanRow">
+                                        <Grid ColumnSpacing="12" Padding="0,4">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="Auto"/>
+                                                <ColumnDefinition Width="110"/>
+                                                <ColumnDefinition Width="160"/>
+                                                <ColumnDefinition Width="*"/>
+                                            </Grid.ColumnDefinitions>
+                                            <FontIcon Glyph="{x:Bind helpers:LabDisplay.PlanGlyph(Action)}" FontSize="14" VerticalAlignment="Top" Margin="0,2,0,0"
+                                                      Foreground="{x:Bind helpers:LabDisplay.PlanBrush(Action)}"/>
+                                            <TextBlock Grid.Column="1" Text="{x:Bind helpers:LabDisplay.PlanText(Action)}"
+                                                       Foreground="{x:Bind helpers:LabDisplay.PlanBrush(Action)}"/>
+                                            <TextBlock Grid.Column="2" Text="{x:Bind Name}" FontWeight="SemiBold"
+                                                       TextTrimming="CharacterEllipsis" ToolTipService.ToolTip="{x:Bind Name}"/>
+                                            <TextBlock Grid.Column="3" Text="{x:Bind Detail}" TextWrapping="Wrap"
+                                                       Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+                                        </Grid>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </StackPanel>
+                    </Border>
+
                     <!-- The JSON the form generates (what Save writes), live -->
                     <Expander HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch"
                               Header="{Binding [LABS_JsonPreview], Source={StaticResource Loc}}">
@@ -413,7 +473,8 @@
                                 <TextBlock Text="{Binding [LABS_Save], Source={StaticResource Loc}}"/>
                             </StackPanel>
                         </Button>
-                        <Button Style="{StaticResource AccentButtonStyle}" Command="{x:Bind ViewModel.DeployCommand}">
+                        <Button Style="{StaticResource AccentButtonStyle}" Command="{x:Bind ViewModel.DeployCommand}"
+                                IsEnabled="{x:Bind ViewModel.IsIdle, Mode=OneWay}">
                             <StackPanel Orientation="Horizontal" Spacing="8">
                                 <FontIcon Glyph="&#xE768;" FontSize="14"/>
                                 <TextBlock Text="{Binding [LABS_Deploy], Source={StaticResource Loc}}"/>

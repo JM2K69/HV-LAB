@@ -181,6 +181,12 @@ public class HyperVLiveLabTests
         finally { await CleanupAsync([name], sw: sw); }
     }
 
+    /// <summary>
+    /// A whole domain, about 20 minutes: the commands of the controller run before its member joins (in the unit they
+    /// create), the check finds both ready, and it still does once the lab went back to its checkpoint. A single
+    /// controller that goes back has nobody to copy SYSVOL from: the check says whether it still shares it.
+    /// Each step goes to livetests\domain.log.
+    /// </summary>
     [LiveGuestFact]
     public async Task A_domain_controller_is_promoted_and_its_member_joins()
     {
@@ -198,35 +204,79 @@ public class HyperVLiveLabTests
             Name = $"HVLT-AD-{tag}", Switch = $"HVLT-ADSW-{tag}",
             Nat = new LabNat { Gateway = "172.31.252.1", PrefixLength = 24 },
             Password = $"Hv!{tag}-Lab9",
-            Domain = new LabDomain { Name = domain },
+            Domain = new LabDomain { Name = domain, Ou = $"OU=HVLT,DC=hvlt{tag},DC=lab" },
             Vms =
             [
-                new LabVm { Name = $"HVLT-M-{tag}", Base = server.OsIdentifier, Ip = "172.31.252.11", Join = true },
-                new LabVm { Name = $"HVLT-DC-{tag}", Base = server.OsIdentifier, Ip = "172.31.252.10", DomainController = true },
+                new LabVm
+                {
+                    Name = $"HVLT-M-{tag}", Base = server.OsIdentifier, Ip = "172.31.252.11", Join = true,
+                    Commands = ["Install-WindowsFeature Web-Server | Out-Null", "Set-Content C:\\inetpub\\wwwroot\\hvlt.txt 'ready'"],
+                },
+                new LabVm
+                {
+                    Name = $"HVLT-DC-{tag}", Base = server.OsIdentifier, Ip = "172.31.252.10", DomainController = true,
+                    Commands = ["New-ADOrganizationalUnit -Name HVLT -ProtectedFromAccidentalDeletion $false"],
+                },
             ],
         };
+        Directory.CreateDirectory(Folder);
+        var trace = Path.Combine(Folder, "domain.log");
+        File.WriteAllText(trace, "");
+        void Trace(string line)
+        {
+            try { File.AppendAllText(trace, $"{DateTime.Now:HH:mm:ss} {line}{Environment.NewLine}"); }
+            catch (IOException) { /* the log is only a help */ }
+        }
+        var progress = new Callback(Trace);
         var names = lab.Vms.Select(v => v.Name).ToList();
         var svc = new LabBlueprintService(Hv, Nat, Vhdx) { BaseFolder = () => BasesFolder, VmsFolder = () => Folder };
         try
         {
             Assert.Null(lab.Validate());
-            await svc.DeployAsync(lab);
+            await svc.DeployAsync(lab, progress);
             var dc = await GetAsync(names[1]);
             Assert.Equal("Running", dc.State);
 
-            // The member joins the domain during its first boot (its DNS: the controller)
+            // The member joins the domain during its first boot (its DNS: the controller), which its commands waited for
             var member = await GetAsync(names[0]);
-            Assert.Equal("Off", member.State);
-            await Hv.PowerAsync(member.Id, VmPowerAction.Start);
+            Assert.Equal("Running", member.State);
+            Assert.All([dc, member], v => Assert.False(VmNotes.HasPendingCommands(v.Notes)));
             await UntilAsync(async () =>
             {
                 var joined = await Hv.InvokeInGuestAsync(member.Id, domainAdmin, lab.Password, "(Get-CimInstance Win32_ComputerSystem).Domain");
                 return joined.Equals(domain, StringComparison.OrdinalIgnoreCase) ? joined : throw new InvalidOperationException($"domain: {joined}");
             }, GuestReady);
 
-            // The directory lists it
-            var computers = await Hv.InvokeInGuestAsync(dc.Id, domainAdmin, lab.Password, "(Get-ADComputer -Filter *).Name -join ','");
+            // The directory lists it, in the unit the commands of the controller created; its own commands ran
+            Task<string> OnDc(string script) => Hv.InvokeInGuestAsync(dc.Id, domainAdmin, lab.Password, script);
+            var computers = await OnDc($"(Get-ADComputer -Filter * -SearchBase '{lab.Domain.Ou}').Name -join ','");
             Assert.Contains(InputValidator.ToComputerName(names[0]), computers, StringComparison.OrdinalIgnoreCase);
+            Assert.Equal("ready", await Hv.InvokeInGuestAsync(member.Id, domainAdmin, lab.Password, "Get-Content C:\\inetpub\\wwwroot\\hvlt.txt"));
+
+            // A refused logon is recognized, whatever the language of Windows
+            var refused = await Assert.ThrowsAnyAsync<Exception>(() => Hv.InvokeInGuestAsync(member.Id, "Administrator", "not-the-password", "1"));
+            Assert.Equal(LocalizationService.T("Err_GuestLogon"), refused.Message);
+
+            async Task AssertReadyAsync(string when)
+            {
+                var checks = await svc.CheckAsync(lab, progress);
+                foreach (var c in checks) Trace($"{when}: {c.Vm} {c.Result} {c.Detail}");
+                Assert.All(checks, c => Assert.True(c.Result == LabBlueprintService.Ready, $"{when}: {c.Vm} {c.Result} {c.Detail}"));
+            }
+            await AssertReadyAsync("deployed");
+
+            // Back to a checkpoint of the whole lab: what came after is gone, and the domain still works
+            var page = new HVLab.ViewModels.VirtualMachinesViewModel(Hv, new FakeDialogService { PromptAnswer = "domain ready", Option = true });
+            await page.RefreshAsync();
+            page.SetSelection(page.VirtualMachines.Where(v => names.Contains(v.Name)));
+            await page.CheckpointSelectedCommand.ExecuteAsync(null);
+            Assert.False(page.HasError, page.ErrorMessage);
+            await OnDc("New-ADUser -Name hvlt-after");
+            await page.RestoreSelectedCommand.ExecuteAsync(null);
+            Assert.False(page.HasError, page.ErrorMessage);
+            Trace("went back to the checkpoint");
+            await AssertReadyAsync("after going back");
+            Assert.Equal("0", await OnDc("@(Get-ADUser -Filter \"Name -eq 'hvlt-after'\").Count"));
         }
         finally { await CleanupAsync(names, sw: lab.Switch, nat: $"{lab.Name}-NAT", group: lab.Name); }
     }

@@ -102,8 +102,12 @@ public interface IGuestService
     Task SendCtrlAltDelAsync(string vmId);
 
     // Guest automation (Windows guests): PowerShell Direct over VMBus, no network needed
-    /// <summary>Runs <paramref name="script"/> in the guest as <paramref name="account"/>; returns its output as text.</summary>
-    Task<string> InvokeInGuestAsync(string vmId, string account, string password, string script);
+    /// <summary>
+    /// Runs <paramref name="script"/> in the guest as <paramref name="account"/>; returns its output as text. Stopped
+    /// after <paramref name="timeout"/> (10 minutes by default).
+    /// </summary>
+    Task<string> InvokeInGuestAsync(string vmId, string account, string password, string script,
+                                    TimeSpan? timeout = null, CancellationToken ct = default);
     /// <summary>Copies a host file into <paramref name="guestFolder"/> (Guest Service Interface), creating the folder.</summary>
     Task CopyToGuestAsync(string vmId, string sourcePath, string guestFolder);
 }
@@ -255,6 +259,13 @@ public interface IDialogService
     /// </summary>
     Task<(bool Confirmed, bool Option)> ConfirmWithOptionAsync(string title, string content, string primaryButtonText,
                                                               string? optionLabel, bool optionDefault);
+
+    /// <summary>
+    /// Asks for one item of a list (the first is selected), with a check box unless <paramref name="optionLabel"/> is
+    /// null; null when cancelled. Cancel is the default button.
+    /// </summary>
+    Task<(int Index, bool Option)?> PickAsync(string title, string content, string label, IReadOnlyList<string> items,
+                                              string primaryButtonText, string? optionLabel, bool optionDefault);
 
     /// <summary>Asks for one line of text; null when cancelled or (unless <paramref name="allowEmpty"/>) left empty.</summary>
     /// <param name="allowEmpty">An empty answer is returned as "" (e.g. removing every tag), not as a cancel.</param>
