@@ -81,17 +81,17 @@ HV-LAB writes `<VMs folder>\Blueprints\<name>.json`, named after the group of th
 
 ## Carry a lab
 
-**Carry to another PC…** copies a whole lab to a folder, to import on another PC with [HVLab-Relink](relink.md#a-carried-lab). A blueprint only describes the lab, and creates it again from scratch; here, the VMs leave as they are, with their checkpoints.
+**Carry to another PC…** copies a whole lab to a folder, to import on another PC with the [Import VMs](relink.md#a-carried-lab) page. A blueprint only describes the lab, and creates it again from scratch; here, the VMs leave as they are, with their checkpoints.
 
 1. Turn the VMs of the lab off (**Shut down**). A paused or saved VM is refused.
-2. **Virtual Machines** page: select them, then **More > Carry to another PC…**, and choose where to copy: an external drive or a network share. A FAT32 drive, limited to 4 GB per file, is refused.
+2. **Virtual Machines** page: select them, then menu **⋯** of the selection bar **> Carry to another PC…**, and choose where to copy: an external drive or a network share. A FAT32 drive, limited to 4 GB per file, is refused.
 3. Check the size, then **Copy**. A banner shows the progress, and **Cancel** deletes the folder started. The VMs cannot start during the copy, and the lab stays on this PC.
 
 | In the folder `<lab name>` | Content |
 |---|---|
 | One folder per VM | Its configuration, disks and checkpoints |
 | `Bases` | Each base image, copied only once |
-| `hvlab-lab.json` | The description of the network: switches and NAT |
+| `hvlab-lab.json` | The description of the network: switches, NAT and [port redirections](networking.md#port-redirection-to-a-vm) |
 
 !!! warning "The folder holds the passwords"
     The notes of the VMs leave with them, passwords included: keep the folder as you would keep the lab itself. Passwords encrypted with DPAPI (**Settings > Security**) cannot be read on another PC.
@@ -99,7 +99,8 @@ HV-LAB writes `<VMs folder>\Blueprints\<name>.json`, named after the group of th
 The confirmation tells what will not follow:
 
 - an **external switch** depends on a network card of this PC: it is not created again on the other one;
-- a VM with a **virtual TPM** does not start on the other PC without the certificates of this one.
+- a VM with a **virtual TPM** does not start on the other PC without the certificates of this one;
+- a **port redirection** to a VM outside a NAT of the lab, or limited to one address of this PC, is not created again. Those of another VM of the same NAT, which is not carried, stay here without a warning.
 
 ## Import a blueprint
 

@@ -16,6 +16,7 @@ public class HyperVLiveCarryTests
     private static readonly PowerShellRunner Ps = new();
     private static readonly HyperVService Hv = new(Ps, Wmi);
     private static readonly NatService Nat = new(Ps, Wmi);
+    private static readonly PortForwardService Ports = new(Ps);
 
     private static readonly string Folder = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "HV-LAB", "livetests");
@@ -100,10 +101,13 @@ public class HyperVLiveCarryTests
         string a = $"HVLT-CA-{tag}", b = $"HVLT-CB-{tag}", sw = $"HVLT-CSW-{tag}", lab = $"HVLT-CLAB-{tag}", nat = $"HVLT-CNAT-{tag}";
         string bases = Path.Combine(root, "bases"), vms = Path.Combine(root, "vms"), usb = Path.Combine(root, "usb");
         var baseName = $"BASE_HVLT_{tag}_1.vhdx";
+        var used = System.Net.NetworkInformation.IPGlobalProperties.GetIPGlobalProperties().GetActiveTcpListeners().Select(e => e.Port).ToHashSet();
+        var port = Enumerable.Range(18222, 200).First(p => !used.Contains(p));
         try
         {
             await Hv.CreateInternalSwitchAsync(sw);
             await Nat.CreateNatNetworkAsync(sw, nat, "172.31.250.1", 24);
+            await Ports.AddAsync(port, "172.31.250.10", 80, openFirewall: true);
             await Ps.RunAsync($$"""
                 New-Item -ItemType Directory -Force '{{E(bases)}}', '{{E(vms)}}', '{{E(usb)}}' | Out-Null
                 New-VHD -Path '{{E(Path.Combine(bases, baseName))}}' -SizeBytes 1GB -Dynamic -ErrorAction Stop | Out-Null
@@ -123,13 +127,16 @@ public class HyperVLiveCarryTests
                 Stop-VM -Name '{{E(a)}}' -TurnOff -Force -ErrorAction Stop
                 """, timeout: TimeSpan.FromMinutes(5));
 
-            var packages = new LabPackageService(Ps, Hv, Nat);
+            var packages = new LabPackageService(Ps, Hv, Nat, Ports);
             var plan = await packages.PlanAsync(lab, await FindAsync(a, b));
             Assert.Empty(plan.Warnings);
+            Assert.Equal([new PackageForward(port, "172.31.250.10", 80, true)], Assert.Single(plan.Lab.Switches).Forwards);
             var folder = await packages.ExportAsync(plan, usb);
             Assert.Equal([Path.Combine(folder, "Bases", baseName)], Directory.GetFiles(folder, "BASE_*", SearchOption.AllDirectories));
 
             // The other PC: none of these VMs, no such network, another base at the same place; the old disks stay there
+            await Ports.RemoveAsync(new PortForward("0.0.0.0", port, "172.31.250.10", 80));
+            Assert.False(await Ports.IsOpenAsync(port));
             await Ps.RunAsync($$"""
                 Remove-VM -Name '{{E(a)}}', '{{E(b)}}' -Force -ErrorAction Stop
                 Remove-VMGroup -Name '{{E(lab)}}' -Force -ErrorAction Stop
@@ -150,6 +157,8 @@ public class HyperVLiveCarryTests
             Assert.Equal([(a, lab, sw), (b, lab, sw)], back.Select(v => (v.Name, v.GroupName, v.SwitchName)));
             Assert.Equal("172.31.250.1", (await Hv.GetHostAddressesAsync())[NatService.HostCard(sw)]);
             Assert.Contains(await Nat.GetNatNetworksAsync(), n => n.Name == nat && n.SwitchName == sw);
+            Assert.Contains(new PortForward("0.0.0.0", port, "172.31.250.10", 80), await Ports.GetAllAsync());
+            Assert.True(await Ports.IsOpenAsync(port));
             Assert.Equal("Saved", await Ask($"\"$((Get-VMSnapshot -VMName '{E(a)}').State)\""));
             // Every disk, checkpoints included, and every base come from the folder
             var disks = await Ps.RunAsync($$"""
@@ -164,6 +173,10 @@ public class HyperVLiveCarryTests
             foreach (var vm in back) await Hv.PowerAsync(vm.Id, VmPowerAction.Start);
             Assert.All(await FindAsync(a, b), v => Assert.Equal("Running", v.State));
         }
-        finally { await CleanupAsync([a, b], sw, root, lab, nat); }
+        finally
+        {
+            if ((await Ports.GetAllAsync()).FirstOrDefault(f => f.ListenPort == port && f.TargetAddress == "172.31.250.10") is { } forward) await Ports.RemoveAsync(forward);
+            await CleanupAsync([a, b], sw, root, lab, nat);
+        }
     }
 }

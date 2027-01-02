@@ -4,7 +4,7 @@ using static HVLab.Services.PowerShellRunner;
 
 namespace HVLab.Services;
 
-/// <summary>Disk chains and VM import, for HVLab-Relink (a separate executable: HV-LAB itself imports no VM).</summary>
+/// <summary>Disk chains and VM import, for the import page and HVLab-Relink-Cli.</summary>
 public interface IVmRelinkService
 {
     /// <summary>The disks under <paramref name="folder"/> whose parent file is missing, or is another disk of that name.</summary>

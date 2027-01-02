@@ -26,6 +26,7 @@ public static class ServiceCollectionExtensions
         services.AddSingleton<AppStartupCache>();
         services.AddSingleton<LabBlueprintService>();
         services.AddSingleton<LabPackageService>();
+        services.AddSingleton<IVmRelinkService, VmRelinkService>();
         // The copy of a lab goes on when the VM page is left
         services.AddSingleton<LabCarryViewModel>();
         services.AddSingleton<IUpdateService>(_ => new UpdateService(UpdateService.CreateHttpClient()));
@@ -40,6 +41,8 @@ public static class ServiceCollectionExtensions
         services.AddTransient<QuickVmViewModel>();
         services.AddTransient<SettingsViewModel>();
         services.AddTransient<LabsViewModel>();
+        services.AddTransient(sp => new RelinkViewModel(sp.GetRequiredService<IVmRelinkService>(), sp.GetRequiredService<IDialogService>(),
+                                                        AppSettings.Current.BaseImagesFolder, sp.GetRequiredService<LabPackageService>()));
         return services;
     }
 }

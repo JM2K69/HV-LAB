@@ -29,6 +29,12 @@ internal sealed class FakePortForwardService : IPortForwardService
         return Task.CompletedTask;
     }
     public Task RemoveAsync(PortForward forward) { Forwards.Remove(forward); return Task.CompletedTask; }
+    /// <summary>Ports used by programs, and ports HV-LAB opened in the firewall.</summary>
+    public HashSet<int> Busy { get; } = [];
+    public HashSet<int> Open { get; } = [];
+    public Task<string?> WhyNotAsync(int listenPort)
+        => Task.FromResult(Busy.Contains(listenPort) || Forwards.Any(f => f.ListenPort == listenPort) ? $"port {listenPort} is taken" : null);
+    public Task<bool> IsOpenAsync(int listenPort) => Task.FromResult(Open.Contains(listenPort));
 }
 
 public class TopologyTests
@@ -383,6 +389,17 @@ public class PortForwardServiceTests
         Assert.Equal(LocalizationService.T("PF_ErrExists", 8080, "192.168.100.20:80"), await Refused(8080));
         Assert.Equal(LocalizationService.T("PF_ErrInUse", 443), await Refused(443));
         Assert.Empty(runner.Scripts);
+    }
+
+    [Theory]
+    [InlineData("v2.33|Action=Allow|Active=TRUE|Dir=In|Protocol=6|LPort=8080|Name=HV-LAB|", true)]
+    [InlineData("v2.33|Action=Allow|Active=FALSE|Dir=In|Protocol=6|LPort=8080|Name=HV-LAB|", false)]   // turned off by the user
+    [InlineData(null, false)]
+    public async Task A_port_is_open_to_the_other_pcs_when_its_rule_is_on(string? rule, bool open)
+    {
+        var service = new PortForwardService(new FakePowerShellRunner(_ => "")) { ReadFirewallRule = name => name == "HVLAB-PORTPROXY-8080" ? rule : null };
+        Assert.Equal(open, await service.IsOpenAsync(8080));
+        Assert.False(await service.IsOpenAsync(8081));
     }
 
     [Theory]

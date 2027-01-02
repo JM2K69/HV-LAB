@@ -1,20 +1,18 @@
-# Importer des VM récupérées (HVLab-Relink)
+# Importer des VM
 
-HV-LAB n'importe pas de VM dans Hyper-V. Pour un dossier de VM récupéré, copié depuis un autre hôte ou restauré d'une sauvegarde, utilisez **HVLab-Relink**, installé avec HV-LAB :
+La page **Importer des VM** importe dans Hyper-V un dossier de VM récupéré, copié depuis un autre hôte ou restauré d'une sauvegarde, ou un [lab emporté](#un-lab-emporte) depuis un autre PC. Pour les scripts, `HVLab-Relink-Cli.exe` fait la même chose [en ligne de commande](#en-ligne-de-commande).
 
-- la fenêtre **HV-LAB Relink**, dans le menu Démarrer (`C:\Program Files\HV-LAB\HVLab-Relink.exe`) ;
-- la même chose en ligne de commande, pour les scripts : `HVLab-Relink-Cli.exe`.
+!!! info "HV-LAB Relink"
+    Jusqu'à la version 2.6, l'import était un programme à part, **HV-LAB Relink**. Il est maintenant dans HV-LAB : la mise à jour retire ce programme et son raccourci.
 
-Une VM créée par HV-LAB repose sur un disque différentiel, qui garde le chemin de sa base, par exemple `C:\HV-LAB\BaseImages\BASE_WS2025_10.0.26100_64.vhdx`. Si les bases ne sont pas au même endroit sur le nouvel hôte, la VM ne démarre plus : « la chaîne des disques virtuels est rompue ». HVLab-Relink :
+Une VM créée par HV-LAB repose sur un disque différentiel, qui garde le chemin de sa base, par exemple `C:\HV-LAB\BaseImages\BASE_WS2025_10.0.26100_64.vhdx`. Si les bases ne sont pas au même endroit sur le nouvel hôte, la VM ne démarre plus : « la chaîne des disques virtuels est rompue ». HV-LAB :
 
 1. repère les disques dont le parent est introuvable, ou n'est pas le bon : au même endroit et du même nom, mais construit séparément ;
 2. retrouve chaque base par son nom de fichier, dans les dossiers des bases, et vérifie son identifiant. Une base du même nom, même construite depuis le même ISO, est écartée. Une base VHDX renommée est retrouvée par son identifiant ;
 3. refait le lien avec `Set-VHD -ParentPath`. Hyper-V vérifie à son tour que c'est bien la base d'origine ;
 4. importe la VM dans Hyper-V, sur place et avec le même identifiant (`Import-VM`).
 
-Comme HV-LAB, il demande les droits administrateur.
-
-## Dans la fenêtre
+## Dans HV-LAB
 
 1. Choisissez **Importer un dossier récupéré**.
 2. **Dossier récupéré** : le dossier qui contient les VM (bouton **Parcourir…**). Il est parcouru avec ses sous-dossiers : il peut contenir plusieurs VM. Une configuration de VM est un fichier `.vmcx` dans un dossier `Virtual Machines`.
@@ -40,8 +38,8 @@ Un dossier créé par [Emporter sur un autre PC…](labs.md#emporter-un-lab) con
 
 1. Copiez-le d'abord à son emplacement définitif, sur un disque de ce PC : les VM y restent après l'import.
 2. Choisissez-le comme **Dossier récupéré**, puis **Analyser**.
-3. Une première fiche, **Réseau du lab**, liste les commutateurs et le NAT : **à créer**, **déjà là** ou **à vérifier**. Cochée, elle est traitée avant les VM, qui retrouvent ainsi leur commutateur.
-4. **Appliquer** : le réseau est créé, puis les VM sont importées dans leur groupe Hyper-V. Si le réseau ne peut pas être créé, aucune VM n'est importée : corrigez la cause, puis recommencez.
+3. Une première fiche, **Réseau du lab**, liste les commutateurs, le NAT et les redirections de ports : **à créer**, **déjà là** ou **à vérifier**. Cochée, elle est traitée avant les VM, qui retrouvent ainsi leur commutateur. La confirmation rappelle les ports que le pare-feu de ce PC ouvrira aux autres PC.
+4. **Appliquer** : le réseau est créé, puis les VM sont importées dans leur groupe Hyper-V. Si le commutateur ou le NAT ne peut pas être créé, aucune VM n'est importée : corrigez la cause, puis recommencez. Une redirection impossible, par exemple un port déjà pris sur ce PC, n'empêche rien : elle est signalée, et vous pouvez la refaire avec un autre port dans [Commutateurs & NAT](networking.md#redirection-de-ports-vers-une-vm).
 
 Quand ce PC a déjà, au même endroit, une base ou un disque du même nom, ceux du dossier sont utilisés quand même. Un commutateur externe n'est pas recréé : créez-le dans [Commutateurs & NAT](networking.md) avant l'import, sous le même nom, ou choisissez un autre commutateur pour ces cartes.
 

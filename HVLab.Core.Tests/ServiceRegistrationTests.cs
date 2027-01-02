@@ -27,6 +27,7 @@ public class ServiceRegistrationTests
         Assert.NotNull(services.GetRequiredService<QuickVmViewModel>());
         Assert.NotNull(services.GetRequiredService<SettingsViewModel>());
         Assert.NotNull(services.GetRequiredService<LabsViewModel>());
+        Assert.NotNull(services.GetRequiredService<RelinkViewModel>());
     }
 
     [Fact]

@@ -152,11 +152,13 @@ Select several VMs with ++ctrl++ or ++shift++. A bar then acts on all of them:
 | Start in sequence | Starts the selected stopped VMs one by one, in name order (`01-DC`, `02-SRV`…). Each VM waits up to 3 minutes for the heartbeat of the previous one. |
 | Lab checkpoint… | Asks for a name, then gives every selected VM a checkpoint with that same name. Running VMs are paused while it is taken, then resume. |
 | Reset the lab… | Takes every selected VM back to the same checkpoint (see below) |
-| More > Group…, Remove from group | Hyper-V VM groups |
-| More > Tags… | Tags of the selected VMs (see below) |
-| More > Export as blueprint | Writes the selected VMs to a [blueprint](labs.md#export-vms-as-a-blueprint) |
-| More > Carry to another PC… | Copies the selected VMs, with their base and their network, to a folder: see [Carry a lab](labs.md#carry-a-lab) |
+| ⋯ > Group…, Remove from group | Hyper-V VM groups |
+| ⋯ > Tags… | Tags of the selected VMs (see below) |
+| ⋯ > Export as blueprint | Writes the selected VMs to a [blueprint](labs.md#export-vms-as-a-blueprint) |
+| ⋯ > Carry to another PC… | Copies the selected VMs, with their base and their network, to a folder: see [Carry a lab](labs.md#carry-a-lab) |
 | Delete | Deletes the stopped VMs, after a confirmation |
+
+In a narrow window, the buttons that no longer fit move to the **⋯** menu of the bar.
 
 **Reset the lab…** puts a lab back in the state of a **lab checkpoint**, for example between two classes:
 

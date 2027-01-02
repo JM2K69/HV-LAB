@@ -81,17 +81,17 @@ HV-LAB écrit `<dossier des VM>\Blueprints\<nom>.json`, nommé d'après le group
 
 ## Emporter un lab
 
-**Emporter sur un autre PC…** copie un lab entier dans un dossier, à importer sur un autre PC avec [HVLab-Relink](relink.md#un-lab-emporte). Un blueprint ne fait que décrire le lab, et le recrée de zéro ; ici, les VM partent telles qu'elles sont, avec leurs points de contrôle.
+**Emporter sur un autre PC…** copie un lab entier dans un dossier, à importer sur un autre PC avec la page [Importer des VM](relink.md#un-lab-emporte). Un blueprint ne fait que décrire le lab, et le recrée de zéro ; ici, les VM partent telles qu'elles sont, avec leurs points de contrôle.
 
 1. Éteignez les VM du lab (**Arrêter**). Une VM en pause ou enregistrée est refusée.
-2. Page **Machines Virtuelles** : sélectionnez-les, puis **Plus > Emporter sur un autre PC…**, et choisissez où copier : un disque externe ou un partage réseau. Un disque FAT32, limité à 4 Go par fichier, est refusé.
+2. Page **Machines Virtuelles** : sélectionnez-les, puis menu **⋯** de la barre de sélection **> Emporter sur un autre PC…**, et choisissez où copier : un disque externe ou un partage réseau. Un disque FAT32, limité à 4 Go par fichier, est refusé.
 3. Vérifiez la taille, puis **Copier**. Un bandeau montre la progression, et **Annuler** supprime le dossier commencé. Les VM ne peuvent pas démarrer pendant la copie, et le lab reste en place sur ce PC.
 
 | Dans le dossier `<nom du lab>` | Contenu |
 |---|---|
 | Un dossier par VM | Sa configuration, ses disques et ses points de contrôle |
 | `Bases` | Chaque image de base, copiée une seule fois |
-| `hvlab-lab.json` | La description du réseau : commutateurs et NAT |
+| `hvlab-lab.json` | La description du réseau : commutateurs, NAT et [redirections de ports](networking.md#redirection-de-ports-vers-une-vm) |
 
 !!! warning "Le dossier contient les mots de passe"
     Les notes des VM partent avec elles, mots de passe compris : gardez le dossier comme le lab lui-même. Des mots de passe chiffrés avec DPAPI (**Paramètres > Sécurité**) ne sont pas lisibles sur un autre PC.
@@ -99,7 +99,8 @@ HV-LAB écrit `<dossier des VM>\Blueprints\<nom>.json`, nommé d'après le group
 La confirmation signale ce qui ne suivra pas :
 
 - un **commutateur externe** dépend d'une carte réseau de ce PC : il n'est pas recréé sur l'autre ;
-- une VM avec un **TPM virtuel** ne démarre pas sur l'autre PC sans les certificats de celui-ci.
+- une VM avec un **TPM virtuel** ne démarre pas sur l'autre PC sans les certificats de celui-ci ;
+- une **redirection de port** vers une VM hors d'un NAT du lab, ou limitée à une adresse de ce PC, n'est pas recréée. Celles d'une autre VM du même NAT, qui n'est pas emportée, restent ici sans avertissement.
 
 ## Importer un blueprint
 

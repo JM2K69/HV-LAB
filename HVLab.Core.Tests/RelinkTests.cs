@@ -360,7 +360,8 @@ public class RelinkCommandTests
         public Task<List<BrokenLink>> FindBrokenLinksOfRegisteredVmsAsync() { Reads++; return Task.FromResult(Registered); }
         public Task<List<RecoveredVm>> ReadRecoveredVmsAsync(string folder) { Reads++; return Task.FromResult(Vms); }
         public Task<bool> SwitchExistsAsync(string name) => Task.FromResult(name == "LAN");
-        public Task<List<string>> GetSwitchNamesAsync() => Task.FromResult<List<string>>(["LAN", "WAN"]);
+        public List<string> SwitchNames { get; set; } = ["LAN", "WAN"];
+        public Task<List<string>> GetSwitchNamesAsync() => Task.FromResult(SwitchNames.ToList());
 
         public Task RelinkAsync(string disk, string parent)
         {

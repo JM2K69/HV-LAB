@@ -19,15 +19,18 @@ public partial class LabCarryViewModel(LabPackageService packages, IDialogServic
     [ObservableProperty] private string status = "";
     [ObservableProperty, NotifyPropertyChangedFor(nameof(HasResult))] private string result = "";
     [ObservableProperty, NotifyPropertyChangedFor(nameof(HasError))] private string error = "";
+    /// <summary>Neither done nor failed: the user cancelled.</summary>
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(HasNotice))] private string notice = "";
     public bool HasResult => Result.Length > 0;
+    public bool HasNotice => Notice.Length > 0;
     public bool HasError => Error.Length > 0;
 
-    /// <param name="name">Name of the lab: of the folder, and shown by HVLab-Relink.</param>
+    /// <param name="name">Name of the lab: of the folder, and shown at the import.</param>
     /// <param name="pickFolder">Asks where (null: the user gave up); called once the VMs are known to be ready.</param>
     public async Task CarryAsync(string name, IReadOnlyList<VirtualMachine> vms, Func<string?> pickFolder)
     {
         if (IsRunning || vms.Count == 0) return;
-        Result = Error = "";
+        Dismiss();
         if (vms.Where(v => v.State != "Off").Select(v => v.Name).ToList() is { Count: > 0 } on)
         {
             Error = T("PKG_ErrOn", string.Join(", ", on));
@@ -43,13 +46,15 @@ public partial class LabCarryViewModel(LabPackageService packages, IDialogServic
             if (copy.IsCancellationRequested || pickFolder() is not { } destination) return;
             var text = T("PKG_ConfirmText", plan.Lab.Vms.Count, LabPackageService.Size(plan.Bytes), destination,
                          plan.Lab.Bases.Count > 0 ? string.Join(", ", plan.Lab.Bases) : "—");
+            if (plan.Lab.Switches.SelectMany(s => s.Forwards).Select(f => $"{f.Port} → {f.Address}:{f.TargetPort}").ToList() is { Count: > 0 } forwards)
+                text += Environment.NewLine + Environment.NewLine + T("PKG_ConfirmForwards", string.Join(", ", forwards));
             foreach (var warning in plan.Warnings) text += Environment.NewLine + Environment.NewLine + warning;
             if (!await dialogs.ConfirmAsync(T("PKG_ConfirmTitle", name), text, T("PKG_Confirm"))) return;
 
             var progress = new Progress<string>(line => { if (IsRunning && !copy.IsCancellationRequested) Status = line; });
             Result = T("PKG_Done", await Task.Run(() => packages.ExportAsync(plan, destination, progress, copy.Token)));
         }
-        catch (OperationCanceledException) when (copy.IsCancellationRequested) { Result = T("PKG_Cancelled"); }
+        catch (OperationCanceledException) when (copy.IsCancellationRequested) { Notice = T("PKG_Cancelled"); }
         catch (Exception ex) { Error = ex.Message; }
         finally
         {
@@ -69,5 +74,5 @@ public partial class LabCarryViewModel(LabPackageService packages, IDialogServic
     }
 
     [RelayCommand]
-    private void Dismiss() => Result = Error = "";
+    private void Dismiss() => Result = Error = Notice = "";
 }

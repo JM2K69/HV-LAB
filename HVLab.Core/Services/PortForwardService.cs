@@ -20,6 +20,16 @@ public class PortForwardService(IPowerShellRunner ps) : IPortForwardService
     public Func<IEnumerable<int>> ListeningPorts { get; init; } =
         () => IPGlobalProperties.GetIPGlobalProperties().GetActiveTcpListeners().Select(e => e.Port);
 
+    /// <summary>Where Windows keeps its firewall rules: value "name" = "v2.33|Action=Allow|Active=TRUE|…".</summary>
+    private const string FirewallKey = @"SYSTEM\CurrentControlSet\Services\SharedAccess\Parameters\FirewallPolicy\FirewallRules";
+
+    /// <summary>The firewall rule of that name, null when there is none (replaced by the tests).</summary>
+    public Func<string, string?> ReadFirewallRule { get; init; } = name =>
+    {
+        using var key = Registry.LocalMachine.OpenSubKey(FirewallKey);
+        return key?.GetValue(name) as string;
+    };
+
     private static List<KeyValuePair<string, string>> ReadRegistry()
     {
         using var key = Registry.LocalMachine.OpenSubKey(RegistryKey);
@@ -44,9 +54,7 @@ public class PortForwardService(IPowerShellRunner ps) : IPortForwardService
     {
         if (InputValidator.ParseIpv4(targetAddress) is not { } ip) throw new ArgumentException(T("PF_ErrAddress"));
         if (listenPort is < 1 or > 65535 || targetPort is < 1 or > 65535) throw new ArgumentException(T("PF_ErrPort"));
-        if ((await GetAllAsync()).FirstOrDefault(f => f.ListenPort == listenPort) is { } existing)
-            throw new InvalidOperationException(T("PF_ErrExists", listenPort, $"{existing.TargetAddress}:{existing.TargetPort}"));
-        if (await Task.Run(() => ListeningPorts().Contains(listenPort))) throw new InvalidOperationException(T("PF_ErrInUse", listenPort));
+        if (await WhyNotAsync(listenPort) is { } why) throw new InvalidOperationException(why);
 
         var target = InputValidator.FormatIpv4(ip);
         await ps.RunAsync($$"""
@@ -74,6 +82,14 @@ public class PortForwardService(IPowerShellRunner ps) : IPortForwardService
             }
             """);
     }
+
+    public async Task<string?> WhyNotAsync(int listenPort)
+        => (await GetAllAsync()).FirstOrDefault(f => f.ListenPort == listenPort) is { } existing
+               ? T("PF_ErrExists", listenPort, $"{existing.TargetAddress}:{existing.TargetPort}")
+         : await Task.Run(() => ListeningPorts().Contains(listenPort)) ? T("PF_ErrInUse", listenPort) : null;
+
+    public Task<bool> IsOpenAsync(int listenPort)
+        => Task.Run(() => ReadFirewallRule(RuleName(listenPort))?.Contains("|Active=TRUE|", StringComparison.OrdinalIgnoreCase) == true);
 
     public async Task RemoveAsync(PortForward forward)
         => await ps.RunAsync($$"""

@@ -161,20 +161,20 @@
                     <InfoBar IsOpen="True" Severity="Informational" IsClosable="False"
                              Message="{x:Bind ViewModel.AnswerSectionInfo, Mode=OneWay}"/>
 
-                    <ToggleSwitch Header="{Binding [CVM_UseAnswer], Source={StaticResource Loc}}"
+                    <ToggleSwitch OnContent="{Binding [Toggle_On], Source={StaticResource Loc}}" OffContent="{Binding [Toggle_Off], Source={StaticResource Loc}}" Header="{Binding [CVM_UseAnswer], Source={StaticResource Loc}}"
                                   IsOn="{x:Bind ViewModel.UseAnswerFile, Mode=TwoWay}"/>
 
-                    <ToggleSwitch Header="{Binding [CVM_BuildCbsCache], Source={StaticResource Loc}}"
+                    <ToggleSwitch OnContent="{Binding [Toggle_On], Source={StaticResource Loc}}" OffContent="{Binding [Toggle_Off], Source={StaticResource Loc}}" Header="{Binding [CVM_BuildCbsCache], Source={StaticResource Loc}}"
                                   IsOn="{x:Bind ViewModel.BuildCbsCache, Mode=TwoWay}"
                                   Visibility="{x:Bind ViewModel.ShowWindowsOptions, Mode=OneWay,
                                                Converter={StaticResource BoolToVisibilityConverter}}"/>
 
-                    <ToggleSwitch Header="{Binding [CVM_DisableWindowsUpdate], Source={StaticResource Loc}}"
+                    <ToggleSwitch OnContent="{Binding [Toggle_On], Source={StaticResource Loc}}" OffContent="{Binding [Toggle_Off], Source={StaticResource Loc}}" Header="{Binding [CVM_DisableWindowsUpdate], Source={StaticResource Loc}}"
                                   IsOn="{x:Bind ViewModel.DisableWindowsUpdate, Mode=TwoWay}"
                                   Visibility="{x:Bind ViewModel.ShowWindowsOptions, Mode=OneWay,
                                                Converter={StaticResource BoolToVisibilityConverter}}"/>
 
-                    <ToggleSwitch Header="{Binding [CVM_AutoLogon], Source={StaticResource Loc}}"
+                    <ToggleSwitch OnContent="{Binding [Toggle_On], Source={StaticResource Loc}}" OffContent="{Binding [Toggle_Off], Source={StaticResource Loc}}" Header="{Binding [CVM_AutoLogon], Source={StaticResource Loc}}"
                                   IsOn="{x:Bind ViewModel.AutoLogon, Mode=TwoWay}"
                                   Visibility="{x:Bind ViewModel.ShowWindowsOptions, Mode=OneWay,
                                                Converter={StaticResource BoolToVisibilityConverter}}"/>
@@ -275,7 +275,7 @@
                         <StackPanel Spacing="12"
                                     Visibility="{x:Bind ViewModel.UseAnswerFile, Mode=OneWay,
                                                   Converter={StaticResource BoolToVisibilityConverter}}">
-                            <ToggleSwitch Header="{Binding [CVM_StaticIp], Source={StaticResource Loc}}"
+                            <ToggleSwitch OnContent="{Binding [Toggle_On], Source={StaticResource Loc}}" OffContent="{Binding [Toggle_Off], Source={StaticResource Loc}}" Header="{Binding [CVM_StaticIp], Source={StaticResource Loc}}"
                                           IsOn="{x:Bind ViewModel.UseStaticIp, Mode=TwoWay}"/>
 
                             <StackPanel Spacing="8"
@@ -317,7 +317,7 @@
                         <StackPanel Spacing="8"
                                     Visibility="{x:Bind ViewModel.ShowWindowsOptions, Mode=OneWay,
                                                   Converter={StaticResource BoolToVisibilityConverter}}">
-                            <ToggleSwitch Header="{Binding [CVM_JoinDomain], Source={StaticResource Loc}}"
+                            <ToggleSwitch OnContent="{Binding [Toggle_On], Source={StaticResource Loc}}" OffContent="{Binding [Toggle_Off], Source={StaticResource Loc}}" Header="{Binding [CVM_JoinDomain], Source={StaticResource Loc}}"
                                           IsOn="{x:Bind ViewModel.JoinDomainEnabled, Mode=TwoWay}"/>
                             <Grid ColumnSpacing="12" RowSpacing="8"
                                   Visibility="{x:Bind ViewModel.JoinDomainEnabled, Mode=OneWay,
@@ -401,10 +401,10 @@
                     <InfoBar IsOpen="True" Severity="Informational" IsClosable="False"
                              Message="{Binding [CVM_BulkModeDesc], Source={StaticResource Loc}}"/>
 
-                    <ToggleSwitch AutomationProperties.Name="{Binding [CVM_BulkMode], Source={StaticResource Loc}}" IsOn="{x:Bind ViewModel.BulkMode, Mode=TwoWay}"/>
+                    <ToggleSwitch OnContent="{Binding [Toggle_On], Source={StaticResource Loc}}" OffContent="{Binding [Toggle_Off], Source={StaticResource Loc}}" AutomationProperties.Name="{Binding [CVM_BulkMode], Source={StaticResource Loc}}" IsOn="{x:Bind ViewModel.BulkMode, Mode=TwoWay}"/>
 
                     <!-- The series becomes a Hyper-V VM group named after the prefix -->
-                    <ToggleSwitch Header="{Binding [CVM_BulkGroup], Source={StaticResource Loc}}"
+                    <ToggleSwitch OnContent="{Binding [Toggle_On], Source={StaticResource Loc}}" OffContent="{Binding [Toggle_Off], Source={StaticResource Loc}}" Header="{Binding [CVM_BulkGroup], Source={StaticResource Loc}}"
                                   IsOn="{x:Bind ViewModel.BulkGroup, Mode=TwoWay}"
                                   Visibility="{x:Bind ViewModel.BulkMode, Mode=OneWay,
                                                Converter={StaticResource BoolToVisibilityConverter}}"/>

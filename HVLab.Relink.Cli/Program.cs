@@ -3,7 +3,7 @@ using System.Text;
 using HVLab.Services;
 
 // HVLab-Relink-Cli: see RelinkCommand (HVLab.Core) for what it does; this file only wires the console.
-// The window (HVLab-Relink.exe) uses the same analysis through RelinkViewModel.
+// The import page of HV-LAB uses the same analysis through RelinkViewModel.
 Console.OutputEncoding = Encoding.UTF8;
 CrashLogger.Enabled = false;   // the HV-LAB log folder belongs to the app
 
@@ -27,7 +27,8 @@ using var runner = new PowerShellRunner();
 try
 {
     using var hyperV = new HyperVService(runner);
-    return await new RelinkCommand(new VmRelinkService(runner), Console.Out, new LabPackageService(runner, hyperV, new NatService(runner)))
+    return await new RelinkCommand(new VmRelinkService(runner), Console.Out,
+                                   new LabPackageService(runner, hyperV, new NatService(runner), new PortForwardService(runner)))
         .RunAsync(options, settings.BaseImagesFolder);
 }
 catch (Exception ex)

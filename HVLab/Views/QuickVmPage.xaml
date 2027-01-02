@@ -289,7 +289,7 @@
                         <TextBlock Text="{Binding [QVM_SecureBootDesc], Source={StaticResource Loc}}"
                                    FontSize="12"
                                    Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
-                        <ToggleSwitch AutomationProperties.Name="{Binding [QVM_SecureBootDesc], Source={StaticResource Loc}}" IsOn="{x:Bind ViewModel.SecureBoot, Mode=TwoWay}"
+                        <ToggleSwitch OnContent="{Binding [Toggle_On], Source={StaticResource Loc}}" OffContent="{Binding [Toggle_Off], Source={StaticResource Loc}}" AutomationProperties.Name="{Binding [QVM_SecureBootDesc], Source={StaticResource Loc}}" IsOn="{x:Bind ViewModel.SecureBoot, Mode=TwoWay}"
                                       IsEnabled="{x:Bind ViewModel.SecureBootEnabled, Mode=OneWay}"/>
                     </StackPanel>
                 </Border>
@@ -308,7 +308,7 @@
                         <TextBlock Text="{Binding [QVM_PxeBootDesc], Source={StaticResource Loc}}"
                                    FontSize="12"
                                    Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
-                        <ToggleSwitch AutomationProperties.Name="{Binding [QVM_PxeBootDesc], Source={StaticResource Loc}}" IsOn="{x:Bind ViewModel.PxeBoot, Mode=TwoWay}"/>
+                        <ToggleSwitch OnContent="{Binding [Toggle_On], Source={StaticResource Loc}}" OffContent="{Binding [Toggle_Off], Source={StaticResource Loc}}" AutomationProperties.Name="{Binding [QVM_PxeBootDesc], Source={StaticResource Loc}}" IsOn="{x:Bind ViewModel.PxeBoot, Mode=TwoWay}"/>
                     </StackPanel>
                 </Border>
 
@@ -326,10 +326,10 @@
                         <TextBlock Text="{Binding [CVM_BulkModeDesc], Source={StaticResource Loc}}"
                                    FontSize="12"
                                    Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
-                        <ToggleSwitch AutomationProperties.Name="{Binding [CVM_BulkModeDesc], Source={StaticResource Loc}}" IsOn="{x:Bind ViewModel.BulkMode, Mode=TwoWay}"/>
+                        <ToggleSwitch OnContent="{Binding [Toggle_On], Source={StaticResource Loc}}" OffContent="{Binding [Toggle_Off], Source={StaticResource Loc}}" AutomationProperties.Name="{Binding [CVM_BulkModeDesc], Source={StaticResource Loc}}" IsOn="{x:Bind ViewModel.BulkMode, Mode=TwoWay}"/>
 
                         <!-- The series becomes a Hyper-V VM group named after the prefix -->
-                        <ToggleSwitch Header="{Binding [CVM_BulkGroup], Source={StaticResource Loc}}"
+                        <ToggleSwitch OnContent="{Binding [Toggle_On], Source={StaticResource Loc}}" OffContent="{Binding [Toggle_Off], Source={StaticResource Loc}}" Header="{Binding [CVM_BulkGroup], Source={StaticResource Loc}}"
                                       IsOn="{x:Bind ViewModel.BulkGroup, Mode=TwoWay}"
                                       Visibility="{x:Bind ViewModel.BulkMode, Mode=OneWay,
                                                    Converter={StaticResource BoolToVisibilityConverter}}"/>

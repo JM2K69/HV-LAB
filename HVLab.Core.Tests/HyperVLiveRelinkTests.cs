@@ -3,7 +3,7 @@ using HVLab.Services;
 namespace HVLab.Core.Tests;
 
 /// <summary>
-/// HVLab-Relink on real Hyper-V objects (HVLAB_LIVE=2, elevated): a VM of a lab (VM group) with a checkpoint taken while
+/// HVLab-Relink-Cli on real Hyper-V objects (HVLAB_LIVE=2, elevated): a VM of a lab (VM group) with a checkpoint taken while
 /// it ran, on a differencing disk, is copied to a "recovered" folder, removed from Hyper-V with its group, and its base
 /// moves; the tool imports it back into its recreated group, keeps the checkpoint memory (same processor), and the VM
 /// starts. Then the base moves again and the repair of the registered VM restores the link. Only HVLT-* objects are touched.
@@ -129,7 +129,7 @@ public class HyperVLiveRelinkTests
         Assert.Null(error);
         var output = new StringWriter();
         var code = await new RelinkCommand(service, output).RunAsync(options!, defaultBases);
-        File.AppendAllText(Transcript, $"> HVLab-Relink {string.Join(' ', args)}{Environment.NewLine}{output}(exit {code}){Environment.NewLine}{Environment.NewLine}");
+        File.AppendAllText(Transcript, $"> HVLab-Relink-Cli {string.Join(' ', args)}{Environment.NewLine}{output}(exit {code}){Environment.NewLine}{Environment.NewLine}");
         return (code, output.ToString());
     }
 

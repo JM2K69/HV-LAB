@@ -9,6 +9,13 @@
     NavigationCacheMode="Required"
     Background="Transparent">
 
+    <Page.Resources>
+        <!-- The header of a field in Consolas keeps the font of the other headers -->
+        <DataTemplate x:Key="PlainHeader">
+            <TextBlock Text="{Binding}" FontFamily="XamlAutoFontFamily" FontSize="14" TextWrapping="Wrap"/>
+        </DataTemplate>
+    </Page.Resources>
+
     <!-- Lab blueprints, edited graphically: the JSON file is only the storage -->
     <Grid Padding="36,24,36,20" RowSpacing="12">
         <Grid.RowDefinitions>
@@ -77,6 +84,9 @@
                      IsOpen="{x:Bind ViewModel.HasError, Mode=OneWay}"
                      Title="{Binding [Err_Title], Source={StaticResource Loc}}"
                      Message="{x:Bind ViewModel.ErrorMessage, Mode=OneWay}"/>
+            <InfoBar Severity="Informational" IsClosable="True" CloseButtonCommand="{x:Bind ViewModel.DismissNoticeCommand}"
+                     IsOpen="{x:Bind ViewModel.HasNotice, Mode=OneWay}"
+                     Message="{x:Bind ViewModel.NoticeMessage, Mode=OneWay}"/>
             <InfoBar Severity="Success" IsClosable="True" CloseButtonCommand="{x:Bind ViewModel.DismissSuccessCommand}"
                      IsOpen="{x:Bind ViewModel.HasSuccess, Mode=OneWay}"
                      Message="{x:Bind ViewModel.SuccessMessage, Mode=OneWay}"/>
@@ -168,7 +178,7 @@
                             </Grid.RowDefinitions>
                             <TextBlock Grid.ColumnSpan="2" Text="{Binding [LABS_SecLab], Source={StaticResource Loc}}"
                                        Style="{StaticResource BodyStrongTextBlockStyle}"/>
-                            <TextBox Grid.Row="1" Header="{Binding [LABS_Name], Source={StaticResource Loc}}"
+                            <TextBox Grid.Row="1" Header="{Binding [LABS_Name], Source={StaticResource Loc}}" VerticalAlignment="Bottom"
                                      Text="{x:Bind ViewModel.LabName, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" PlaceholderText="LAB-AD"/>
                             <PasswordBox Grid.Row="1" Grid.Column="1" Header="{Binding [LABS_Password], Source={StaticResource Loc}}"
                                          Password="{x:Bind ViewModel.Password, Mode=TwoWay}"/>
@@ -196,14 +206,14 @@
                                        Style="{StaticResource BodyStrongTextBlockStyle}"/>
                             <ComboBox Grid.Row="1" Grid.ColumnSpan="3" IsEditable="True" HorizontalAlignment="Stretch"
                                       Header="{Binding [LABS_Switch], Source={StaticResource Loc}}"
-                                      ItemsSource="{x:Bind ViewModel.SwitchNames}"
+                                      ItemsSource="{x:Bind ViewModel.SwitchNames}" SizeChanged="EditableList_SizeChanged"
                                       Text="{x:Bind ViewModel.SwitchName, Mode=TwoWay}"/>
-                            <ToggleSwitch Grid.Row="2" Header="{Binding [LABS_UseNat], Source={StaticResource Loc}}"
+                            <ToggleSwitch OnContent="{Binding [Toggle_On], Source={StaticResource Loc}}" OffContent="{Binding [Toggle_Off], Source={StaticResource Loc}}" Grid.Row="2" Header="{Binding [LABS_UseNat], Source={StaticResource Loc}}"
                                           IsOn="{x:Bind ViewModel.UseNat, Mode=TwoWay}"/>
-                            <TextBox Grid.Row="2" Grid.Column="1" Header="{Binding [LABS_Gateway], Source={StaticResource Loc}}"
-                                     Text="{x:Bind ViewModel.NatGateway, Mode=TwoWay}" FontFamily="Consolas" PlaceholderText="192.168.100.1"
+                            <TextBox Grid.Row="2" Grid.Column="1" Header="{Binding [LABS_Gateway], Source={StaticResource Loc}}" VerticalAlignment="Bottom"
+                                     Text="{x:Bind ViewModel.NatGateway, Mode=TwoWay}" FontFamily="Consolas" HeaderTemplate="{StaticResource PlainHeader}" PlaceholderText="192.168.100.1"
                                      Visibility="{x:Bind ViewModel.UseNat, Mode=OneWay}"/>
-                            <NumberBox Grid.Row="2" Grid.Column="2" Header="{Binding [LABS_Prefix], Source={StaticResource Loc}}"
+                            <NumberBox Grid.Row="2" Grid.Column="2" Header="{Binding [LABS_Prefix], Source={StaticResource Loc}}" VerticalAlignment="Bottom"
                                        Value="{x:Bind ViewModel.NatPrefix, Mode=TwoWay}" Minimum="8" Maximum="30"
                                        SpinButtonPlacementMode="Compact" Visibility="{x:Bind ViewModel.UseNat, Mode=OneWay}"/>
                         </Grid>
@@ -215,7 +225,7 @@
                             BorderThickness="1" CornerRadius="8" Padding="20,16">
                         <StackPanel Spacing="12">
                             <TextBlock Text="{Binding [LABS_SecDomain], Source={StaticResource Loc}}" Style="{StaticResource BodyStrongTextBlockStyle}"/>
-                            <ToggleSwitch Header="{Binding [LABS_UseDomain], Source={StaticResource Loc}}" IsOn="{x:Bind ViewModel.UseDomain, Mode=TwoWay}"/>
+                            <ToggleSwitch OnContent="{Binding [Toggle_On], Source={StaticResource Loc}}" OffContent="{Binding [Toggle_Off], Source={StaticResource Loc}}" Header="{Binding [LABS_UseDomain], Source={StaticResource Loc}}" IsOn="{x:Bind ViewModel.UseDomain, Mode=TwoWay}"/>
                             <Grid ColumnSpacing="16" RowSpacing="12" Visibility="{x:Bind ViewModel.UseDomain, Mode=OneWay}">
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="*"/>
@@ -224,12 +234,12 @@
                                 <Grid.RowDefinitions>
                                     <RowDefinition/><RowDefinition/>
                                 </Grid.RowDefinitions>
-                                <TextBox Header="{Binding [LABS_Domain], Source={StaticResource Loc}}" FontFamily="Consolas"
+                                <TextBox Header="{Binding [LABS_Domain], Source={StaticResource Loc}}" FontFamily="Consolas" HeaderTemplate="{StaticResource PlainHeader}"
                                          Text="{x:Bind ViewModel.DomainName, Mode=TwoWay}" PlaceholderText="lab.local"/>
-                                <TextBox Grid.Column="1" Header="{Binding [LABS_DomainUser], Source={StaticResource Loc}}" FontFamily="Consolas"
+                                <TextBox Grid.Column="1" Header="{Binding [LABS_DomainUser], Source={StaticResource Loc}}" FontFamily="Consolas" HeaderTemplate="{StaticResource PlainHeader}"
                                          Text="{x:Bind ViewModel.DomainUser, Mode=TwoWay}" PlaceholderText="Administrator"/>
                                 <TextBox Grid.Row="1" Grid.ColumnSpan="2" Header="{Binding [LABS_DomainOu], Source={StaticResource Loc}}"
-                                         FontFamily="Consolas" Text="{x:Bind ViewModel.DomainOu, Mode=TwoWay}"
+                                         FontFamily="Consolas" HeaderTemplate="{StaticResource PlainHeader}" Text="{x:Bind ViewModel.DomainOu, Mode=TwoWay}"
                                          PlaceholderText="{Binding [LABS_OuPlaceholder], Source={StaticResource Loc}}"/>
                             </Grid>
                             <TextBlock Text="{x:Bind ViewModel.DomainHint, Mode=OneWay}" TextWrapping="Wrap"
@@ -287,6 +297,7 @@
                                                 <ComboBox Grid.Column="3" Grid.ColumnSpan="2" IsEditable="True" HorizontalAlignment="Stretch"
                                                           Header="{Binding [LABS_ColBase], Source={StaticResource Loc}}"
                                                           ItemsSource="{Binding ViewModel.BasePatterns, ElementName=PageRoot}"
+                                                          SizeChanged="EditableList_SizeChanged" ToolTipService.ToolTip="{x:Bind Base, Mode=OneWay}"
                                                           Text="{x:Bind Base, Mode=TwoWay}"/>
                                                 <StackPanel Grid.Column="5" Orientation="Horizontal" Spacing="4" VerticalAlignment="Bottom">
                                                     <Button Width="32" Height="32" Padding="0" CommandParameter="{x:Bind}"
@@ -317,12 +328,9 @@
                                                 <NumberBox Grid.Row="1" Grid.Column="2" Width="82"
                                                            Header="{Binding [LABS_ColCpu], Source={StaticResource Loc}}"
                                                            Value="{x:Bind Cpu, Mode=TwoWay}" Minimum="1" Maximum="64" SpinButtonPlacementMode="Compact"/>
-                                                <TextBox Grid.Row="1" Grid.Column="3" Width="130" FontFamily="Consolas"
+                                                <TextBox Grid.Row="1" Grid.Column="3" Grid.ColumnSpan="2" FontFamily="Consolas" HeaderTemplate="{StaticResource PlainHeader}"
                                                          Header="{Binding [LABS_ColIp], Source={StaticResource Loc}}"
                                                          Text="{x:Bind Ip, Mode=TwoWay}" PlaceholderText="{Binding [LABS_IpPlaceholder], Source={StaticResource Loc}}"/>
-                                                <TextBox Grid.Row="1" Grid.Column="4" FontFamily="Consolas" MinWidth="120"
-                                                         Header="{Binding [LABS_ColDns], Source={StaticResource Loc}}"
-                                                         Text="{x:Bind Dns, Mode=TwoWay}" PlaceholderText="{Binding [LABS_DnsPlaceholder], Source={StaticResource Loc}}"/>
                                                 <Grid Grid.Row="1" Grid.Column="5" Width="120">
                                                     <StackPanel VerticalAlignment="Bottom" Visibility="{x:Bind IsWindows, Mode=OneWay}">
                                                         <CheckBox Content="{Binding [LABS_ColDc], Source={StaticResource Loc}}"
@@ -332,12 +340,15 @@
                                                                   IsChecked="{x:Bind Join, Mode=TwoWay}" IsEnabled="{x:Bind CanJoin, Mode=OneWay}"
                                                                   ToolTipService.ToolTip="{Binding [LABS_JoinTip], Source={StaticResource Loc}}"/>
                                                     </StackPanel>
-                                                    <TextBox Header="{Binding [LABS_ColUser], Source={StaticResource Loc}}" FontFamily="Consolas"
+                                                    <TextBox Header="{Binding [LABS_ColUser], Source={StaticResource Loc}}" FontFamily="Consolas" HeaderTemplate="{StaticResource PlainHeader}"
                                                              Text="{x:Bind User, Mode=TwoWay}" Visibility="{x:Bind IsLinux, Mode=OneWay}"/>
                                                 </Grid>
 
-                                                <!-- Line 3: tags, written into the VM notes -->
-                                                <TextBox Grid.Row="2" Grid.Column="1" Grid.ColumnSpan="4"
+                                                <!-- Line 3: DNS servers, and tags written into the VM notes -->
+                                                <TextBox Grid.Row="2" Grid.Column="1" Grid.ColumnSpan="2" Width="200" VerticalAlignment="Bottom"
+                                                         Header="{Binding [LABS_ColDns], Source={StaticResource Loc}}"
+                                                         Text="{x:Bind Dns, Mode=TwoWay}" PlaceholderText="{Binding [LABS_DnsPlaceholder], Source={StaticResource Loc}}"/>
+                                                <TextBox Grid.Row="2" Grid.Column="3" Grid.ColumnSpan="2" VerticalAlignment="Bottom"
                                                          Header="{Binding [LABS_ColTags], Source={StaticResource Loc}}"
                                                          Text="{x:Bind Tags, Mode=TwoWay}" PlaceholderText="{Binding [LABS_TagsPlaceholder], Source={StaticResource Loc}}"/>
 
@@ -347,7 +358,7 @@
                                                          ToolTipService.ToolTip="{Binding [CVM_LinuxCommandsTip], Source={StaticResource Loc}}"
                                                          Text="{x:Bind Commands, Mode=TwoWay}" Visibility="{x:Bind IsLinux, Mode=OneWay}"
                                                          AcceptsReturn="True" TextWrapping="NoWrap" Height="96"
-                                                         FontFamily="Consolas" FontSize="12"
+                                                         FontFamily="Consolas" HeaderTemplate="{StaticResource PlainHeader}" FontSize="12"
                                                          PlaceholderText="{Binding [LABS_NonePlaceholder], Source={StaticResource Loc}}"/>
 
                                                 <!-- Line 4 (Windows): PowerShell run by the deployment once Windows is installed -->
@@ -356,7 +367,7 @@
                                                          ToolTipService.ToolTip="{Binding [LABS_WinCommandsTip], Source={StaticResource Loc}}"
                                                          Text="{x:Bind Commands, Mode=TwoWay}" Visibility="{x:Bind IsWindows, Mode=OneWay}"
                                                          AcceptsReturn="True" TextWrapping="NoWrap" Height="96"
-                                                         FontFamily="Consolas" FontSize="12"
+                                                         FontFamily="Consolas" HeaderTemplate="{StaticResource PlainHeader}" FontSize="12"
                                                          PlaceholderText="{Binding [LABS_NonePlaceholder], Source={StaticResource Loc}}"/>
                                             </Grid>
                                         </Border>

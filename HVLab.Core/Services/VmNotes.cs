@@ -72,17 +72,32 @@ public static class VmNotes
 
     private static readonly string[] CommandsLabels = ["Commandes du lab :", "Lab commands:"];
 
-    public static bool HasPendingCommands(string? notes)
-        => (notes ?? "").Split('\n').Any(l => CommandsLabels.Any(label => l.StartsWith(label, StringComparison.Ordinal)));
+    public static bool HasPendingCommands(string? notes) => HasLine(notes, CommandsLabels);
 
     /// <summary>The notes with or without the "commands to run" line; every other line is kept.</summary>
     public static string WithPendingCommands(string? notes, bool pending)
+        => WithLine(notes, CommandsLabels, pending ? T("Notes_Commands") : null);
+
+    // The same for a domain controller whose deployment stopped before the end of its promotion
+    private static readonly string[] PromotionLabels = ["Promotion du domaine :", "Domain promotion:"];
+
+    public static bool HasPendingPromotion(string? notes) => HasLine(notes, PromotionLabels);
+
+    /// <summary>The notes with or without the "promotion to finish" line; every other line is kept.</summary>
+    public static string WithPendingPromotion(string? notes, bool pending)
+        => WithLine(notes, PromotionLabels, pending ? T("Notes_Promotion") : null);
+
+    private static bool HasLine(string? notes, string[] labels)
+        => (notes ?? "").Split('\n').Any(l => labels.Any(label => l.StartsWith(label, StringComparison.Ordinal)));
+
+    /// <summary>Replaces the line that starts with one of <paramref name="labels"/> by <paramref name="line"/> (null: none).</summary>
+    private static string WithLine(string? notes, string[] labels, string? line)
     {
         var lines = (notes ?? "").Split('\n').Select(l => l.TrimEnd('\r'))
-                                 .Where(l => !CommandsLabels.Any(label => l.StartsWith(label, StringComparison.Ordinal)))
+                                 .Where(l => !labels.Any(label => l.StartsWith(label, StringComparison.Ordinal)))
                                  .ToList();
         while (lines.Count > 0 && lines[^1].Length == 0) lines.RemoveAt(lines.Count - 1);
-        if (pending) lines.Add(T("Notes_Commands"));
+        if (line is not null) lines.Add(line);
         return string.Join(Environment.NewLine, lines);
     }
 

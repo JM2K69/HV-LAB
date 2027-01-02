@@ -5,7 +5,7 @@ using static HVLab.Core.Tests.RelinkCommandTests;
 
 namespace HVLab.Core.Tests;
 
-/// <summary>The HVLab-Relink window: same analysis as the console, then only the ticked items are applied.</summary>
+/// <summary>The import page: same analysis as the console, then only the ticked items are applied.</summary>
 public class RelinkViewModelTests
 {
     private static RelinkViewModel Vm(FakeRelinkService fake, Folders dir, bool confirm = true)
@@ -35,6 +35,40 @@ public class RelinkViewModelTests
             Assert.Empty(fake.Imported);
         }
         finally { dir.Dispose(); }
+    }
+
+    [Fact]
+    public async Task Coming_back_to_the_page_keeps_the_result_and_the_choices()
+    {
+        var (fake, dir) = Scenario();
+        using (dir)
+        {
+            var vm = Vm(fake, dir);
+            await vm.RefreshAsync(dir.Bases);
+            vm.SwitchIndex = 2;
+            await vm.AnalyzeAsync();
+
+            fake.SwitchNames = ["DMZ", "LAN", "WAN"];   // one was created in the meantime
+            await vm.RefreshAsync(dir.Bases);
+            Assert.Equal("WAN", vm.Switches[vm.SwitchIndex]);
+            Assert.True(vm.HasAnalyzed);
+            Assert.Single(vm.Items);
+            fake.SwitchNames = ["DMZ"];
+            await vm.RefreshAsync(dir.Bases);
+            Assert.Equal(0, vm.SwitchIndex);
+
+            // The radio buttons of a page shown again first report no selection
+            vm.ModeIndex = 1;
+            vm.ModeIndex = -1;
+            Assert.True(vm.IsRepairMode);
+
+            // The folder of the settings is followed, unless the user chose others
+            await vm.RefreshAsync(@"D:\Bases");
+            Assert.Equal(@"D:\Bases", vm.BasesFolder);
+            vm.AddBasesFolder(@"E:\Old");
+            await vm.RefreshAsync(@"F:\Bases");
+            Assert.Equal(@"D:\Bases; E:\Old", vm.BasesFolder);
+        }
     }
 
     [Fact]

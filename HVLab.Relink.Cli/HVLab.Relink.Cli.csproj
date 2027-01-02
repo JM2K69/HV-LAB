@@ -1,6 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <!--
-    HVLab-Relink-Cli.exe: command-line version of HVLab-Relink (the window), for scripts. It imports the VMs of a
+    HVLab-Relink-Cli.exe: command-line version of the import page of HV-LAB, for scripts. It imports the VMs of a
     recovered folder after pointing their differencing disks at the bases, or repairs the links of registered VMs.
     Published by HVLab.csproj into the same self-contained folder: it shares its .NET runtime.
   -->

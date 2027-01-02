@@ -1,10 +1,10 @@
 using HVLab.ViewModels;
 using Microsoft.UI.Xaml;
 
-namespace HVLab.Relink;
+namespace HVLab.Helpers;
 
 /// <summary>
-/// x:Bind functions of the window: icon of an item's status, and which of the tinted icons shows (each has its theme
+/// x:Bind functions of the import page: icon of an item's status, and which of the tinted icons shows (each has its theme
 /// brush in XAML, so it follows the theme set on the window).
 /// </summary>
 public static class RelinkUi

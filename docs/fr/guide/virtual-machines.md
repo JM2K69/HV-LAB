@@ -152,11 +152,13 @@ Sélectionnez plusieurs VM avec ++ctrl++ ou ++shift++. Une barre agit alors sur 
 | Démarrer en séquence | Démarre une à une les VM arrêtées de la sélection, par ordre de nom (`01-DC`, `02-SRV`…). Chaque VM attend jusqu'à 3 minutes le signal de vie de la précédente. |
 | Point de contrôle du lab… | Demande un nom, puis crée sur chaque VM sélectionnée un point de contrôle de ce même nom. Les VM démarrées sont suspendues le temps de la capture, puis reprennent. |
 | Réinitialiser le lab… | Ramène toutes les VM sélectionnées au même point de contrôle (voir ci-dessous) |
-| Plus > Regrouper…, Retirer du groupe | Groupes de VM Hyper-V |
-| Plus > Étiquettes… | Étiquettes des VM sélectionnées (voir ci-dessous) |
-| Plus > Exporter en blueprint | Écrit les VM sélectionnées dans un [blueprint](labs.md#exporter-des-vm-en-blueprint) |
-| Plus > Emporter sur un autre PC… | Copie les VM sélectionnées, avec leur base et leur réseau, dans un dossier : voir [Emporter un lab](labs.md#emporter-un-lab) |
+| ⋯ > Regrouper…, Retirer du groupe | Groupes de VM Hyper-V |
+| ⋯ > Étiquettes… | Étiquettes des VM sélectionnées (voir ci-dessous) |
+| ⋯ > Exporter en blueprint | Écrit les VM sélectionnées dans un [blueprint](labs.md#exporter-des-vm-en-blueprint) |
+| ⋯ > Emporter sur un autre PC… | Copie les VM sélectionnées, avec leur base et leur réseau, dans un dossier : voir [Emporter un lab](labs.md#emporter-un-lab) |
 | Supprimer | Supprime les VM arrêtées, après confirmation |
+
+Dans une fenêtre étroite, les boutons qui ne tiennent plus passent dans le menu **⋯** de la barre.
 
 **Réinitialiser le lab…** remet un lab dans l'état d'un **point de contrôle du lab**, par exemple entre deux séances de TP :
 

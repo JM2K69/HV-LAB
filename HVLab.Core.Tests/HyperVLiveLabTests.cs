@@ -306,6 +306,110 @@ public class HyperVLiveLabTests
     }
 
     /// <summary>
+    /// The Cancel button of the Labs page on a real deployment (about 10 minutes), pressed while the disk of the VM is
+    /// prepared, while Windows installs, then during the promotion, which ends first. Each new deployment goes on, and
+    /// the last one ends with a domain that answers: the controller is alone and has no commands, so nothing but the
+    /// mark in its notes says that it is not promoted yet. Each step goes to livetests\cancel.log.
+    /// </summary>
+    [LiveGuestFact]
+    public async Task A_cancelled_deployment_goes_on_with_the_next_one()
+    {
+        var tag = Tag();
+        var server = (await Vhdx.GetBaseVhdxListAsync(BasesFolder))
+                         .Where(b => b.IsBuilt && !b.IsLinux && b.OsIdentifier.Contains("Server", StringComparison.OrdinalIgnoreCase))
+                         .OrderByDescending(b => b.OsIdentifier.Contains("Core", StringComparison.OrdinalIgnoreCase))
+                         .ThenBy(b => new FileInfo(b.FilePath).Length)
+                         .FirstOrDefault() ?? throw new Xunit.Sdk.XunitException($"no Windows Server base in {BasesFolder}");
+        var name = $"HVLT-XDC-{tag}";
+        var lab = new LabBlueprint
+        {
+            Name = $"HVLT-XL-{tag}", Switch = $"HVLT-XSW-{tag}",
+            Nat = new LabNat { Gateway = "172.31.251.1", PrefixLength = 24 },
+            Password = $"Hv!{tag}-Lab9", Domain = new LabDomain { Name = $"hvlx{tag}.lab" },
+            Vms = [new LabVm { Name = name, Base = server.OsIdentifier, Ip = "172.31.251.10", DomainController = true }],
+        };
+        var root = Path.Combine(Folder, $"cancel-{tag}");
+        var trace = Path.Combine(Folder, "cancel.log");
+        Directory.CreateDirectory(Folder);
+        File.WriteAllText(trace, "");
+        void Trace(string line)
+        {
+            lock (lab)
+                try { File.AppendAllText(trace, $"{DateTime.Now:HH:mm:ss} {line}{Environment.NewLine}"); }
+                catch (IOException) { /* the log is only a help */ }
+        }
+        var svc = new LabBlueprintService(Hv, Nat, Vhdx)
+        {
+            BaseFolder = () => BasesFolder, VmsFolder = () => root, GuestSetupTimeout = TimeSpan.FromMinutes(12),
+        };
+        try
+        {
+            await File.WriteAllTextAsync(svc.FreePath(lab.Name), lab.ToJson());
+            var page = new HVLab.ViewModels.LabsViewModel(svc, Hv, Vhdx, new FakeDialogService());
+            page.PropertyChanged += (_, e) => { if (e.PropertyName == nameof(page.Status)) Trace(page.Status); };
+            await page.LoadAsync();
+            await page.OpenAsync(page.Files.Single());
+
+            // Presses Cancel once the banner says so; returns how long the deployment then takes to stop
+            async Task<TimeSpan> CancelWhenAsync(Func<string, bool> status, int delay)
+            {
+                var pressed = DateTime.MinValue;
+                async void Watch(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
+                {
+                    if (e.PropertyName != nameof(page.Status) || pressed != DateTime.MinValue || !status(page.Status)) return;
+                    pressed = DateTime.MaxValue;
+                    await Task.Delay(TimeSpan.FromSeconds(delay));
+                    if (!page.CancelWorkCommand.CanExecute(null)) return;
+                    pressed = DateTime.Now;
+                    page.CancelWorkCommand.Execute(null);
+                }
+                page.PropertyChanged += Watch;
+                try { await page.DeployCommand.ExecuteAsync(null); }
+                finally { page.PropertyChanged -= Watch; }
+                Assert.Equal(LocalizationService.T("LABS_DeployCancelled", lab.Name), page.NoticeMessage);
+                Assert.True(page.IsIdle);
+                var took = DateTime.Now - pressed;
+                Trace($"== cancelled, stopped after {took.TotalSeconds:0} s; plan: {string.Join(", ", page.Plan.Select(p => $"{p.Name} {p.Action}"))}");
+                return took;
+            }
+            string ActionOf(string item) => page.Plan.Single(p => p.Name == item).Action;
+
+            // 1. While the disk is prepared: no VM, no folder, no disk left attached; the switch and its NAT stay
+            await CancelWhenAsync(s => s == LocalizationService.T("LAB_CreatingVm", name), 2);
+            Assert.DoesNotContain(await Hv.GetVirtualMachinesAsync(), v => v.Name == name);
+            Assert.False(Directory.Exists(Path.Combine(root, name)), "the VM folder is left behind");
+            Assert.Equal("0", (await Ps.RunAsync($"@(Get-Disk | Where-Object Location -like '*{PowerShellRunner.Esc(name)}*').Count")).Trim());
+            Assert.Equal((LabBlueprintService.Exists, LabBlueprintService.Create), (ActionOf(lab.Switch), ActionOf(name)));
+
+            // 2. While Windows installs: the VM stays, in the lab and running
+            var waiting = LocalizationService.T("LAB_DcWaiting", name);
+            Assert.InRange(await CancelWhenAsync(s => s.StartsWith(waiting, StringComparison.Ordinal), 20), TimeSpan.Zero, TimeSpan.FromMinutes(1));
+            var vm = await GetAsync(name);
+            Assert.Equal(("Running", lab.Name), (vm.State, vm.GroupName));
+            Assert.Equal((LabBlueprintService.Exists, LabBlueprintService.Create), (ActionOf(name), ActionOf(lab.Domain.Name)));
+
+            // 3. During the promotion: it ends before the deployment stops
+            await CancelWhenAsync(s => s == LocalizationService.T("LAB_DcPromoting", name, lab.Domain.Name), 5);
+            Assert.Equal(LabBlueprintService.Create, ActionOf(lab.Domain.Name));
+
+            // 4. Left to run: the domain answers, and nothing is left to do
+            await page.DeployCommand.ExecuteAsync(null);
+            Assert.False(page.HasError, page.ErrorMessage);
+            Assert.Equal(LocalizationService.T("LAB_Deployed", lab.Name), page.SuccessMessage);
+            Assert.All(page.Plan, p => Assert.Equal(LabBlueprintService.Exists, p.Action));
+            Assert.False(VmNotes.HasPendingPromotion((await GetAsync(name)).Notes));
+            await page.CheckLabCommand.ExecuteAsync(null);
+            Trace($"== check: {string.Join(", ", page.Checks.Select(c => $"{c.Name} {c.Action} {c.Detail}"))}");
+            Assert.False(page.HasError, page.ErrorMessage);
+        }
+        finally
+        {
+            await CleanupAsync([name], sw: lab.Switch, nat: $"{lab.Name}-NAT", group: lab.Name);
+            await Ps.RunAsync($"Remove-Item -LiteralPath '{PowerShellRunner.Esc(root)}' -Recurse -Force -ErrorAction SilentlyContinue");
+        }
+    }
+
+    /// <summary>
     /// Issue #2: Windows 11 stopped in OOBE on its region, keyboard and account pages. Without an address on a NAT
     /// that has no DHCP (the worst case: no network at all), its setup must still run to the end on the answer file,
     /// in the lab language, with the Admins account of the notes only and the KMS key of its edition.

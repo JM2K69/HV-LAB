@@ -118,6 +118,8 @@
                             Content="{Binding [LABS_Cancel], Source={StaticResource Loc}}"/>
                 </InfoBar.ActionButton>
             </InfoBar>
+            <InfoBar Severity="Informational" IsOpen="{x:Bind ViewModel.Carry.HasNotice, Mode=OneWay}"
+                     CloseButtonCommand="{x:Bind ViewModel.Carry.DismissCommand}" Message="{x:Bind ViewModel.Carry.Notice, Mode=OneWay}"/>
             <InfoBar Severity="Success" IsOpen="{x:Bind ViewModel.Carry.HasResult, Mode=OneWay}"
                      CloseButtonCommand="{x:Bind ViewModel.Carry.DismissCommand}" Message="{x:Bind ViewModel.Carry.Result, Mode=OneWay}"/>
             <InfoBar Severity="Error" IsOpen="{x:Bind ViewModel.Carry.HasError, Mode=OneWay}"
@@ -129,74 +131,64 @@
                                   Converter={StaticResource BoolToVisibilityConverter}}"
                     Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
                     BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
-                    BorderThickness="1" CornerRadius="8" Padding="16,8">
-                <StackPanel Orientation="Horizontal" Spacing="8">
-                    <TextBlock Text="{x:Bind ViewModel.SelectionText, Mode=OneWay}" VerticalAlignment="Center"
-                               FontWeight="SemiBold" Margin="0,0,8,0"/>
-                    <Button Command="{x:Bind ViewModel.StartSelectedCommand}">
-                        <StackPanel Orientation="Horizontal" Spacing="6">
-                            <FontIcon Glyph="&#xE768;" FontSize="12"/>
-                            <TextBlock Text="{Binding [VM_BulkStart], Source={StaticResource Loc}}"/>
-                        </StackPanel>
-                    </Button>
-                    <Button Command="{x:Bind ViewModel.StopSelectedCommand}">
-                        <StackPanel Orientation="Horizontal" Spacing="6">
-                            <FontIcon Glyph="&#xE71A;" FontSize="12"/>
-                            <TextBlock Text="{Binding [VM_BulkStop], Source={StaticResource Loc}}"/>
-                        </StackPanel>
-                    </Button>
-                    <Button Command="{x:Bind ViewModel.TurnOffSelectedCommand}"
-                            Content="{Binding [VM_BulkTurnOff], Source={StaticResource Loc}}"/>
-                    <Button Command="{x:Bind ViewModel.StartSelectedInSequenceCommand}"
-                            ToolTipService.ToolTip="{Binding [VM_SeqTip], Source={StaticResource Loc}}">
-                        <StackPanel Orientation="Horizontal" Spacing="6">
-                            <FontIcon Glyph="&#xE8CB;" FontSize="12"/>
-                            <TextBlock Text="{Binding [VM_BulkSequence], Source={StaticResource Loc}}"/>
-                        </StackPanel>
-                    </Button>
-
-                    <Button Command="{x:Bind ViewModel.CheckpointSelectedCommand}"
-                            ToolTipService.ToolTip="{Binding [VM_LabCheckpointTip], Source={StaticResource Loc}}">
-                        <StackPanel Orientation="Horizontal" Spacing="6">
-                            <FontIcon Glyph="&#xE81C;" FontSize="12"/>
-                            <TextBlock Text="{Binding [VM_BulkCheckpoint], Source={StaticResource Loc}}"/>
-                        </StackPanel>
-                    </Button>
-                    <Button Command="{x:Bind ViewModel.RestoreSelectedCommand}"
-                            ToolTipService.ToolTip="{Binding [VM_LabRestoreTip], Source={StaticResource Loc}}">
-                        <StackPanel Orientation="Horizontal" Spacing="6">
-                            <FontIcon Glyph="&#xE777;" FontSize="12"/>
-                            <TextBlock Text="{Binding [VM_BulkRestore], Source={StaticResource Loc}}"/>
-                        </StackPanel>
-                    </Button>
-                    <!-- The rest in a menu: the bar stays readable at the minimum width -->
-                    <DropDownButton Content="{Binding [VM_BulkMore], Source={StaticResource Loc}}">
-                        <DropDownButton.Flyout>
-                            <MenuFlyout>
-                                <MenuFlyoutItem Command="{x:Bind ViewModel.GroupSelectedCommand}"
-                                                Text="{Binding [VM_BulkGroup], Source={StaticResource Loc}}"/>
-                                <MenuFlyoutItem Command="{x:Bind ViewModel.UngroupSelectedCommand}"
-                                                Text="{Binding [VM_BulkUngroup], Source={StaticResource Loc}}"/>
-                                <MenuFlyoutItem Command="{x:Bind ViewModel.TagSelectedCommand}"
-                                                ToolTipService.ToolTip="{Binding [VM_TagsTip], Source={StaticResource Loc}}"
-                                                Text="{Binding [VM_Tags], Source={StaticResource Loc}}"/>
-                                <MenuFlyoutSeparator/>
-                                <MenuFlyoutItem Command="{x:Bind ViewModel.ExportBlueprintCommand}"
-                                                ToolTipService.ToolTip="{Binding [LAB_ExportTip], Source={StaticResource Loc}}"
-                                                Text="{Binding [LAB_Export], Source={StaticResource Loc}}"/>
-                                <MenuFlyoutItem Click="CarrySelected_Click"
-                                                ToolTipService.ToolTip="{Binding [PKG_Tip], Source={StaticResource Loc}}"
-                                                Text="{Binding [PKG_Carry], Source={StaticResource Loc}}"/>
-                            </MenuFlyout>
-                        </DropDownButton.Flyout>
-                    </DropDownButton>
-                    <Button Command="{x:Bind ViewModel.RemoveSelectedCommand}">
-                        <StackPanel Orientation="Horizontal" Spacing="6">
-                            <FontIcon Glyph="&#xE74D;" FontSize="12"/>
-                            <TextBlock Text="{Binding [VM_BulkDelete], Source={StaticResource Loc}}"/>
-                        </StackPanel>
-                    </Button>
-                </StackPanel>
+                    BorderThickness="1" CornerRadius="8" Padding="16,0,4,0">
+                <Grid ColumnSpacing="8">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto"/>
+                        <ColumnDefinition Width="*"/>
+                    </Grid.ColumnDefinitions>
+                    <TextBlock Text="{x:Bind ViewModel.SelectionText, Mode=OneWay}" VerticalAlignment="Center" FontWeight="SemiBold"/>
+                    <!-- When the window is narrow, the commands with the lowest DynamicOverflowOrder go to the menu first -->
+                    <CommandBar Grid.Column="1" DefaultLabelPosition="Right" Background="Transparent">
+                        <AppBarButton Command="{x:Bind ViewModel.StartSelectedCommand}" DynamicOverflowOrder="5"
+                                      Label="{Binding [VM_BulkStart], Source={StaticResource Loc}}">
+                            <AppBarButton.Icon><FontIcon Glyph="&#xE768;"/></AppBarButton.Icon>
+                        </AppBarButton>
+                        <AppBarButton Command="{x:Bind ViewModel.StopSelectedCommand}" DynamicOverflowOrder="4"
+                                      Label="{Binding [VM_BulkStop], Source={StaticResource Loc}}">
+                            <AppBarButton.Icon><FontIcon Glyph="&#xE71A;"/></AppBarButton.Icon>
+                        </AppBarButton>
+                        <AppBarButton Command="{x:Bind ViewModel.TurnOffSelectedCommand}" DynamicOverflowOrder="1"
+                                      Label="{Binding [VM_BulkTurnOff], Source={StaticResource Loc}}">
+                            <AppBarButton.Icon><FontIcon Glyph="&#xE7E8;"/></AppBarButton.Icon>
+                        </AppBarButton>
+                        <AppBarButton Command="{x:Bind ViewModel.StartSelectedInSequenceCommand}" DynamicOverflowOrder="2"
+                                      ToolTipService.ToolTip="{Binding [VM_SeqTip], Source={StaticResource Loc}}"
+                                      Label="{Binding [VM_BulkSequence], Source={StaticResource Loc}}">
+                            <AppBarButton.Icon><FontIcon Glyph="&#xE8CB;"/></AppBarButton.Icon>
+                        </AppBarButton>
+                        <AppBarButton Command="{x:Bind ViewModel.CheckpointSelectedCommand}"
+                                      ToolTipService.ToolTip="{Binding [VM_LabCheckpointTip], Source={StaticResource Loc}}"
+                                      Label="{Binding [VM_BulkCheckpoint], Source={StaticResource Loc}}">
+                            <AppBarButton.Icon><FontIcon Glyph="&#xE81C;"/></AppBarButton.Icon>
+                        </AppBarButton>
+                        <AppBarButton Command="{x:Bind ViewModel.RestoreSelectedCommand}"
+                                      ToolTipService.ToolTip="{Binding [VM_LabRestoreTip], Source={StaticResource Loc}}"
+                                      Label="{Binding [VM_BulkRestore], Source={StaticResource Loc}}">
+                            <AppBarButton.Icon><FontIcon Glyph="&#xE777;"/></AppBarButton.Icon>
+                        </AppBarButton>
+                        <AppBarButton Command="{x:Bind ViewModel.RemoveSelectedCommand}" DynamicOverflowOrder="3"
+                                      Label="{Binding [VM_BulkDelete], Source={StaticResource Loc}}">
+                            <AppBarButton.Icon><FontIcon Glyph="&#xE74D;"/></AppBarButton.Icon>
+                        </AppBarButton>
+                        <CommandBar.SecondaryCommands>
+                            <AppBarButton Command="{x:Bind ViewModel.GroupSelectedCommand}"
+                                          Label="{Binding [VM_BulkGroup], Source={StaticResource Loc}}"/>
+                            <AppBarButton Command="{x:Bind ViewModel.UngroupSelectedCommand}"
+                                          Label="{Binding [VM_BulkUngroup], Source={StaticResource Loc}}"/>
+                            <AppBarButton Command="{x:Bind ViewModel.TagSelectedCommand}"
+                                          ToolTipService.ToolTip="{Binding [VM_TagsTip], Source={StaticResource Loc}}"
+                                          Label="{Binding [VM_Tags], Source={StaticResource Loc}}"/>
+                            <AppBarSeparator/>
+                            <AppBarButton Command="{x:Bind ViewModel.ExportBlueprintCommand}"
+                                          ToolTipService.ToolTip="{Binding [LAB_ExportTip], Source={StaticResource Loc}}"
+                                          Label="{Binding [LAB_Export], Source={StaticResource Loc}}"/>
+                            <AppBarButton Click="CarrySelected_Click"
+                                          ToolTipService.ToolTip="{Binding [PKG_Tip], Source={StaticResource Loc}}"
+                                          Label="{Binding [PKG_Carry], Source={StaticResource Loc}}"/>
+                        </CommandBar.SecondaryCommands>
+                    </CommandBar>
+                </Grid>
             </Border>
         </StackPanel>
 
@@ -221,7 +213,7 @@
             <TextBlock Grid.Column="3" Text="{Binding [VM_ColRAM], Source={StaticResource Loc}}"     FontWeight="SemiBold" FontSize="12"/>
             <TextBlock Grid.Column="4" Text="{Binding [VM_ColCPU], Source={StaticResource Loc}}"     FontWeight="SemiBold" FontSize="12" Width="{StaticResource ColCpu}" Visibility="{Binding DetailColumnsVisibility, ElementName=PageRoot}"/>
             <TextBlock Grid.Column="5" Text="{Binding [VM_ColIp], Source={StaticResource Loc}}"      FontWeight="SemiBold" FontSize="12"/>
-            <TextBlock Grid.Column="6" Text="{Binding [SW_ColName], Source={StaticResource Loc}}"    FontWeight="SemiBold" FontSize="12"/>
+            <TextBlock Grid.Column="6" Text="{Binding [VM_ColSwitch], Source={StaticResource Loc}}"    FontWeight="SemiBold" FontSize="12"/>
             <TextBlock Grid.Column="7" Text="{Binding [VM_ColVlan], Source={StaticResource Loc}}"    FontWeight="SemiBold" FontSize="12" Width="{StaticResource ColVlan}" Visibility="{Binding DetailColumnsVisibility, ElementName=PageRoot}"/>
             <TextBlock Grid.Column="8" Text="{Binding [VM_ColActions], Source={StaticResource Loc}}" FontWeight="SemiBold" FontSize="12"/>
         </Grid>

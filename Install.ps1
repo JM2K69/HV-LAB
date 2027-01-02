@@ -7,8 +7,7 @@
     L'application est publiée en dossier autonome (.NET et Windows App SDK inclus) :
     aucun runtime à télécharger. Ce script :
       1. copie le dossier publié vers C:\Program Files\HV-LAB (dossier modifiable par les seuls administrateurs) ;
-      2. crée un raccourci dans le menu Démarrer (et sur le Bureau avec -DesktopShortcut), plus celui de
-         « HV-LAB Relink » (import de VM récupérées) dans le menu Démarrer ;
+      2. crée un raccourci dans le menu Démarrer (et sur le Bureau avec -DesktopShortcut) ;
       3. vérifie la présence de Hyper-V (et l'active avec -EnableHyperV).
 
     Publier l'application avant l'installation :
@@ -31,7 +30,7 @@
     Supprime le dossier d'installation, les raccourcis et le certificat de signature créé par -SelfSign.
 
 .PARAMETER SelfSign
-    Signe HVLab.exe et HVLab-Relink.exe avec un certificat auto-signé « CN=JM2K69 » approuvé par CETTE machine seulement :
+    Signe HVLab.exe avec un certificat auto-signé « CN=JM2K69 » approuvé par CETTE machine seulement :
     l'invite UAC affiche alors « Éditeur vérifié : JM2K69 » au lieu de « Éditeur inconnu ».
     Le certificat est créé une fois (clé privée non exportable, signature de code uniquement, valable 10 ans),
     ajouté aux magasins Racine et Éditeurs approuvés de l'ordinateur, puis réutilisé : les installations suivantes
@@ -68,10 +67,9 @@ $AppName       = 'HV-LAB Manager'
 $ExeName       = 'HVLab.exe'
 $StartMenuLink = Join-Path $env:ProgramData "Microsoft\Windows\Start Menu\Programs\$AppName.lnk"
 $DesktopLink   = Join-Path $env:PUBLIC "Desktop\$AppName.lnk"
-# HVLab-Relink: the window that imports recovered VMs (installed with the app, its own Start menu entry)
+# Until 2.6.0, the import of VMs was a window of its own: an update closes it and removes its shortcut
 $RelinkName    = 'HVLab-Relink.exe'
-$RelinkTitle   = 'HV-LAB Relink'
-$RelinkLink    = Join-Path $env:ProgramData "Microsoft\Windows\Start Menu\Programs\$RelinkTitle.lnk"
+$RelinkLink    = Join-Path $env:ProgramData 'Microsoft\Windows\Start Menu\Programs\HV-LAB Relink.lnk'
 $MarkerName    = '.hvlab-install'   # written in every installation folder: only such a folder is ever mirrored or deleted
 
 # Folder created by this script: it holds the marker, or HVLab.exe (installations made before the marker existed)
@@ -188,13 +186,13 @@ function Test-ShortcutOwned ([string]$Path) {
     return $target -and $target.StartsWith($Destination.TrimEnd('\') + '\', [StringComparison]::OrdinalIgnoreCase)
 }
 
-function New-Shortcut ([string]$Path, [string]$Target, [string]$Description = 'Gestionnaire Hyper-V — VM, vSwitch, NAT, VHDX') {
+function New-Shortcut ([string]$Path, [string]$Target) {
     $shell = New-Object -ComObject WScript.Shell
     $lnk = $shell.CreateShortcut($Path)
     $lnk.TargetPath       = $Target
     $lnk.WorkingDirectory = Split-Path $Target -Parent
     $lnk.IconLocation     = "$Target,0"
-    $lnk.Description      = $Description
+    $lnk.Description      = 'Gestionnaire Hyper-V — VM, vSwitch, NAT, VHDX'
     $lnk.Save()
 }
 
@@ -294,7 +292,6 @@ if ($PSCommandPath -and -not (Test-Path (Join-Path $staging 'Install.ps1'))) {
 Get-ChildItem $staging -Recurse -File | Unblock-File
 # Signed when -SelfSign was given once on this machine (the certificate is then reused); both ask for elevation
 Set-ExeSignature (Join-Path $staging $ExeName)
-Set-ExeSignature (Join-Path $staging $RelinkName)
 
 Stop-RunningApp
 try {
@@ -322,12 +319,9 @@ if ($DesktopShortcut) {
     New-Shortcut -Path $DesktopLink -Target $exe
     Write-OK "Bureau : $AppName"
 }
-$relink = Join-Path $Destination $RelinkName
-if (Test-Path -LiteralPath $relink) {
-    New-Shortcut -Path $RelinkLink -Target $relink -Description 'Importer des VM récupérées et refaire les liens de leurs disques vers les bases'
-    Write-OK "Menu Démarrer : $RelinkTitle"
-} elseif (Test-ShortcutOwned $RelinkLink) {
-    Remove-Item $RelinkLink -Force   # a version without HVLab-Relink replaced one that had it
+if (Test-ShortcutOwned $RelinkLink) {
+    Remove-Item $RelinkLink -Force
+    Write-OK 'Raccourci « HV-LAB Relink » supprimé : l''import est dans HV-LAB, page « Importer des VM ».'
 }
 
 Write-Host ''

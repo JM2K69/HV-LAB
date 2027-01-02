@@ -6,7 +6,6 @@ namespace HVLab.Services;
 /// <summary>
 /// ContentDialog-based <see cref="IDialogService"/>, shown in the window <see cref="DefaultRoot"/> returns (the main
 /// window), or in the window whose XamlRoot <paramref name="root"/> returns (a VM window shows its own dialogs).
-/// Also compiled into HVLab-Relink.
 /// </summary>
 public sealed class DialogService(Func<XamlRoot?>? root = null) : IDialogService
 {

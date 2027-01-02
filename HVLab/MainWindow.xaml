@@ -88,6 +88,11 @@
                         <FontIcon Glyph="&#xE81E;"/>
                     </NavigationViewItem.Icon>
                 </NavigationViewItem>
+                <NavigationViewItem Tag="import" AccessKey="E" Content="{Binding [Nav_Import], Source={StaticResource Loc}}">
+                    <NavigationViewItem.Icon>
+                        <FontIcon Glyph="&#xE8B5;"/>
+                    </NavigationViewItem.Icon>
+                </NavigationViewItem>
             </NavigationView.MenuItems>
 
             <NavigationView.FooterMenuItems>

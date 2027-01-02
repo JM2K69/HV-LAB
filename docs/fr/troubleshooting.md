@@ -51,10 +51,10 @@ Le programme d'installation de Windows pose des questions au premier démarrage
 :   La VM a été créée sans fichier de réponse (Quick VM, ou **Utiliser un fichier de réponse** décoché). Répondez dans la console, ou recréez la VM avec [Créer une VM](guide/create-vm.md).
 
 La VM ne démarre plus après un changement de son image de base
-:   Un disque différentiel ne fonctionne qu'avec le parent exact sur lequel il a été créé. Si l'image d'origine existe encore, même déplacée ou renommée, [HVLab-Relink](guide/relink.md#reparer-des-vm-deja-enregistrees) refait le lien. Sinon, recréez la VM sur l'image de base actuelle.
+:   Un disque différentiel ne fonctionne qu'avec le parent exact sur lequel il a été créé. Si l'image d'origine existe encore, même déplacée ou renommée, la page [Importer des VM](guide/relink.md#reparer-des-vm-deja-enregistrees) refait le lien. Sinon, recréez la VM sur l'image de base actuelle.
 
 **Démarrer et vérifier** signale un partage SYSVOL inactif
-:   Le contrôleur de domaine fonctionne, mais ne distribue plus les stratégies de groupe. Cela peut arriver quand un contrôleur unique est revenu à un point de contrôle. Attendez quelques minutes et vérifiez de nouveau ; s'il reste inactif, consultez dans la VM le journal d'événements *Réplication DFS*.
+:   Le contrôleur de domaine fonctionne, mais ne distribue plus les stratégies de groupe. Après le retour à un point de contrôle, Windows réinitialise ce partage tout seul, en général en quelques secondes : attendez quelques minutes et vérifiez de nouveau. S'il reste inactif, consultez dans la VM le journal d'événements *Réplication DFS*.
 
 Pas d'Internet dans la VM
 :   Vérifiez que :

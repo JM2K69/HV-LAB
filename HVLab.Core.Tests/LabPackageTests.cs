@@ -89,7 +89,7 @@ public abstract class TempFolderTests : IDisposable
     }
 }
 
-/// <summary>HVLab-Relink tells the base of a disk from another one of the same name.</summary>
+/// <summary>The import tells the base of a disk from another one of the same name.</summary>
 public class VhdxIdentityTests : TempFolderTests
 {
     private static readonly Guid Right = Guid.NewGuid(), Wrong = Guid.NewGuid();
@@ -180,12 +180,13 @@ public class VhdxIdentityTests : TempFolderTests
     }
 }
 
-/// <summary>"Carry to another PC": what is copied, and the network HVLab-Relink creates from it.</summary>
+/// <summary>"Carry to another PC": what is copied, and the network the import creates from it.</summary>
 public class LabPackageTests : TempFolderTests
 {
     private const string Dc = "AAAAAAAA-0000-0000-0000-000000000001", Srv = "BBBBBBBB-0000-0000-0000-000000000002", Cp = "CCCCCCCC-0000-0000-0000-000000000003";
 
     private readonly FakeNatService _nat = new();
+    private readonly FakePortForwardService _ports = new();
     private readonly FakeHyperVService _hv = new()
     {
         Switches = [new VirtualSwitch { Name = "LAB", SwitchType = "Internal" },
@@ -215,7 +216,7 @@ public class LabPackageTests : TempFolderTests
             Vm(Dc, "DC", [Cp], [cp, dc], [cp, dc, b]),
             Vm(Srv, "SRV", [], extraDisk is null ? [srv] : [srv, extraDisk], extraDisk is null ? [srv, b] : [srv, b, extraDisk]),
         });
-        return new LabPackageService(new FakePowerShellRunner(_ => json), _hv, _nat);
+        return new LabPackageService(new FakePowerShellRunner(_ => json), _hv, _nat, _ports);
     }
 
     private string Destination => Directory.CreateDirectory(At("usb")).FullName;
@@ -244,6 +245,34 @@ public class LabPackageTests : TempFolderTests
 
         // Never over another one
         Assert.Equal(Path.Combine(Destination, "AD-2"), await service.ExportAsync(plan, Destination));
+    }
+
+    [Fact]
+    public async Task The_redirections_of_the_lab_go_with_its_nat_and_the_others_stay()
+    {
+        var service = Service();
+        VirtualMachine[] vms = [Vms[0], new() { Id = Srv, Name = "SRV", State = "Off", GroupName = "AD", Notes = "IP : 192.168.50.9" }];
+        // WEB is on the same NAT but stays here; its address is only known by its notes
+        _hv.Vms = [.. vms, new() { Id = "web", Name = "WEB", State = "Off", Notes = "IP: 172.16.0.30" }];
+        _ports.Forwards.AddRange([
+            new("0.0.0.0", 8080, "172.16.0.10", 80), new("*", 2222, "172.16.0.10", 22),
+            new("0.0.0.0", 8030, "172.16.0.30", 80),        // WEB
+            new("0.0.0.0", 9000, "10.0.0.5", 80),           // not this lab
+            new("127.0.0.1", 3390, "172.16.0.10", 3389),    // would be wider on the other PC
+            new("0.0.0.0", 8050, "192.168.50.9", 80),       // SRV, outside the NAT of the lab
+        ]);
+        _ports.Open.Add(8080);
+
+        var plan = await service.PlanAsync("AD", vms);
+        Assert.Equal([new PackageForward(8080, "172.16.0.10", 80, true), new PackageForward(2222, "172.16.0.10", 22, false)], Assert.Single(plan.Lab.Switches).Forwards);
+        Assert.Equal(LocalizationService.T("PKG_WarnForwards", "3390 → 172.16.0.10:3389, 8050 → 192.168.50.9:80"), plan.Warnings[0]);
+
+        await service.ExportAsync(plan, Destination);
+        Assert.Equal(plan.Lab.Switches[0].Forwards, Assert.Single(LabPackage.FindIn(Destination)).Lab.Switches[0].Forwards);
+
+        var dialogs = new FakeDialogService(answer: false);
+        await new LabCarryViewModel(service, dialogs).CarryAsync("AD", vms, () => Destination);
+        Assert.Contains(LocalizationService.T("PKG_ConfirmForwards", "8080 → 172.16.0.10:80, 2222 → 172.16.0.10:22"), dialogs.LastContent);
     }
 
     [Fact]
@@ -310,15 +339,15 @@ public class LabPackageTests : TempFolderTests
         Assert.Equal((LocalizationService.T("PKG_Done", Path.Combine(Destination, "AD")), false), (carry.Result, carry.IsRunning));
     }
 
-    // ─── HVLab-Relink: the network on the other PC ────────────────────────────
+    // ─── Import: the network on the other PC ────────────────────────────
 
     private static LabPackage Lab(string type = "Internal", string? gateway = "172.16.0.1")
         => new() { Name = "AD", Switches = [new PackageSwitch { Name = "LAB", Type = type, NatName = "AD-NAT", Gateway = gateway }] };
 
-    private (LabPackageService Service, FakeHyperVService Hv, FakeNatService Nat) OtherPc()
+    private (LabPackageService Service, FakeHyperVService Hv, FakeNatService Nat) OtherPc(FakePortForwardService? ports = null)
     {
         var (hv, nat) = (new FakeHyperVService(), new FakeNatService());
-        return (new LabPackageService(new FakePowerShellRunner(_ => "[]"), hv, nat), hv, nat);
+        return (new LabPackageService(new FakePowerShellRunner(_ => "[]"), hv, nat, ports ?? new()), hv, nat);
     }
 
     [Fact]
@@ -343,6 +372,73 @@ public class LabPackageTests : TempFolderTests
         Assert.Empty(nat.Created);
         // An external switch depends on a network card: it is announced, never created
         Assert.Equal(LabBlueprintService.Warning, Assert.Single(await service.PlanNetworkAsync(Lab("External"))).Action);
+    }
+
+    private static LabPackage LabWith(params PackageForward[] forwards)
+    {
+        var lab = Lab();
+        lab.Switches[0].Forwards = [.. forwards];
+        return lab;
+    }
+
+    [Fact]
+    public async Task A_redirection_that_cannot_be_created_never_stops_the_network()
+    {
+        var ports = new FakePortForwardService();
+        var (service, _, nat) = OtherPc(ports);
+        ports.Busy.Add(80);
+        ports.Forwards.Add(new("0.0.0.0", 2222, "172.16.0.10", 22));
+        var lab = LabWith(new(8080, "172.16.0.10", 80, true), new(80, "172.16.0.10", 80, true), new(2222, "172.16.0.10", 22, false),
+                          new(8081, "192.168.1.1", 80, true), new(0, "172.16.0.10", 80, true), new(8082, "172.16.0.10; x", 80, true));
+        var plan = await service.PlanNetworkAsync(lab);
+        // Taken here, already there, then a file edited by hand: out of the NAT of the lab, no such port, no such address
+        Assert.Equal([("8080", "create"), ("80", "warning"), ("2222", "exists"), ("8081", "warning"), ("0", "warning"), ("8082", "warning")],
+                     plan.Where(s => s.Kind == "forward").Select(s => (s.Name, s.Action)));
+        Assert.Equal([8080], LabPackageService.PortsToOpen(lab, plan));
+
+        Assert.Empty(await service.CreateNetworkAsync(lab));
+        Assert.Single(nat.Created);
+        Assert.Equal([2222, 8080], ports.Forwards.Select(f => f.ListenPort));
+        Assert.True(ports.FirewallOpened);
+
+        // Windows refuses the port at the last moment: said, the rest is there
+        ports.Forwards.Clear();
+        ports.Fails = new InvalidOperationException("reserved");
+        Assert.Equal(LocalizationService.T("PKG_ForwardFailed", 8080, "reserved"), Assert.Single(await service.CreateNetworkAsync(LabWith(new PackageForward(8080, "172.16.0.10", 80, true)))));
+    }
+
+    [Fact]
+    public async Task A_redirection_needs_the_nat_of_the_lab()
+    {
+        var (service, hv, _) = OtherPc();
+        // The switch is there with another address: the VMs are not reached through this PC
+        hv.Switches = [new VirtualSwitch { Name = "LAB", SwitchType = "Internal" }];
+        hv.HostAddresses["vEthernet (LAB)"] = "10.1.1.1";
+        var step = (await service.PlanNetworkAsync(LabWith(new PackageForward(8080, "172.16.0.10", 80, false)))).Single(s => s.Kind == "forward");
+        Assert.Equal((LabBlueprintService.Warning, LocalizationService.T("PKG_ForwardNoNat", "172.16.0.10:80")), (step.Action, step.Detail));
+        // A file without the list, or written by hand with an empty one
+        var lab = JsonSerializer.Deserialize<LabPackage>("""{"Switches":[{"Name":"NEW","Gateway":"172.16.9.1","Forwards":null}]}""")!;
+        Assert.DoesNotContain(await service.PlanNetworkAsync(lab), s => s.Kind == "forward");
+    }
+
+    [Fact]
+    public async Task The_window_says_which_ports_it_opens_and_imports_the_vms_without_a_failed_redirection()
+    {
+        var (fake, dir) = RelinkCommandTests.Scenario();
+        using (dir)
+        {
+            File.WriteAllText(Path.Combine(dir.Recovered, LabPackage.FileName), LabWith(new(8080, "172.16.0.10", 80, true), new(2222, "172.16.0.10", 22, false)).ToJson());
+            var ports = new FakePortForwardService { Fails = new InvalidOperationException("reserved") };
+            var dialogs = new FakeDialogService();
+            var vm = new RelinkViewModel(fake, dialogs, dir.Bases, OtherPc(ports).Service) { RecoveredFolder = dir.Recovered };
+            await vm.AnalyzeAsync();
+            await vm.ApplyAsync();
+            Assert.Contains(LocalizationService.T("RLKUI_ConfirmPorts", "8080"), dialogs.LastContent);
+            Assert.Equal([RelinkItemStatus.Done, RelinkItemStatus.Done], vm.Items.Select(i => i.Status));
+            Assert.Contains(LocalizationService.T("PKG_ForwardFailed", 8080, "reserved"), vm.Items[0].StatusText);
+            Assert.Equal(LocalizationService.T("RLKUI_Applied", 2, 2), vm.Status);
+            Assert.Single(fake.Imported);
+        }
     }
 
     [Fact]

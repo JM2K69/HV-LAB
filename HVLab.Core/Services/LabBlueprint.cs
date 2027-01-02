@@ -216,9 +216,13 @@ public sealed partial class LabBlueprintService(IHyperVService hv, INatService n
                 steps.Add(new("vm", vm.Name, Missing, T("LAB_DiskTaken", disk)));
             else
                 steps.Add(new("vm", vm.Name, Create, $"{b.Name} · {vm.MemoryMB} MB · {vm.Cpu} vCPU{(vm.Ip is { Length: > 0 } ip ? " · " + ip : "")}"));
-            // An existing DC is checked (and promoted if it is not yet) before members that join are created
+            // An existing DC is checked (and promoted if it is not yet) before members that join are created; one whose
+            // deployment stopped before the end of its promotion is always finished
             if (vm == dc && lab.Domain is { } d)
-                steps.Add(new("domain", d.Name, exists ? Exists : Create, T(exists ? "LAB_DcChecked" : "LAB_DcPromote", vm.Name)));
+            {
+                var promoted = existing is not null && !VmNotes.HasPendingPromotion(existing.Notes);
+                steps.Add(new("domain", d.Name, promoted ? Exists : Create, T(promoted ? "LAB_DcChecked" : "LAB_DcPromote", vm.Name)));
+            }
             // Windows commands: on a new VM, or on one of the lab whose commands never ended
             if (RunsCommands(vm, bases) && (steps.Any(s => s.Kind == "vm" && s.Name == vm.Name && s.Action == Create)
                                             || existing is not null && VmNotes.HasPendingCommands(existing.Notes)))
@@ -308,11 +312,12 @@ public sealed partial class LabBlueprintService(IHyperVService hv, INatService n
         {
             if (lab.DomainController is { } dc && lab.Domain is { } domain)
             {
-                var newDc = toCreate.Remove(dc);
-                if (newDc) { await CreateVmAsync(lab, dc, bases, dns, progress, ct); created.Add(dc.Name); }
+                if (toCreate.Remove(dc)) { await CreateVmAsync(lab, dc, bases, dns, progress, ct); created.Add(dc.Name); }
                 var dcCommands = toRun.Remove(dc);
-                if (newDc || dcCommands || toCreate.Concat(toRun).Any(v => v.Join))
-                    await EnsureDomainControllerAsync(lab, dc, domain, newDc, progress, ct);
+                // New, or left before the end of its promotion by a deployment that was cancelled or failed
+                var promote = plan.Any(s => s.Kind == "domain" && s.Action == Create);
+                if (promote || dcCommands || toCreate.Concat(toRun).Any(v => v.Join))
+                    await EnsureDomainControllerAsync(lab, dc, domain, promote, progress, ct);
                 // Before the members: these commands may create the unit they join
                 if (dcCommands)
                     await RunCommandsAsync(lab, dc, $@"{NetBiosName(domain.Name)}\{AnswerFileGenerator.AdministratorAccount}", progress, ct);
@@ -356,6 +361,7 @@ public sealed partial class LabBlueprintService(IHyperVService hv, INatService n
 
         var notes = VmNotes.Build(DateTime.Now, AnswerFileGenerator.AccountFor(FamilyOf(b)), lab.Password, vm.Ip, tags: vm.Tags);
         if (RunsCommands(vm, bases)) notes = VmNotes.WithPendingCommands(notes, true);
+        if (vm.DomainController) notes = VmNotes.WithPendingPromotion(notes, true);
         var mac = ip is null ? null : InputValidator.NewHyperVMac();
 
         var answer = AnswerFileGenerator.Generate(new AnswerFileConfig
@@ -404,7 +410,7 @@ public sealed partial class LabBlueprintService(IHyperVService hv, INatService n
         var waiting = T(isNew ? "LAB_DcWaiting" : "LAB_DcAnswer", dc.Name);
         progress?.Report(waiting);
         var role = await UntilGuestAsync(dc.Name, vm.Id, [admin, domainAdmin], lab.Password,
-            "(Get-CimInstance Win32_ComputerSystem).DomainRole", _ => true, isNew ? GuestSetupTimeout : ExistingGuestTimeout, waiting, progress, ct);
+            RoleScript, _ => true, isNew ? GuestSetupTimeout : ExistingGuestTimeout, waiting, progress, ct);
         if (!(int.TryParse(role, out var r) && r >= 4))
         {
             // Not cancelled halfway: a promotion cut short leaves a server that is neither one thing nor the other
@@ -418,6 +424,8 @@ public sealed partial class LabBlueprintService(IHyperVService hv, INatService n
         await UntilGuestAsync(dc.Name, vm.Id, [domainAdmin], lab.Password,
             DirectoryScript,
             root => root.Equals(domain.Name, StringComparison.OrdinalIgnoreCase), DirectoryTimeout, waiting, progress, ct);
+        var notes = (await FindAsync(dc.Name)).Notes;
+        if (VmNotes.HasPendingPromotion(notes)) await hv.SetNotesAsync(vm.Id, VmNotes.WithPendingPromotion(notes, false));
     }
 
     /// <summary>The DNS name of the domain once its directory answers: up to ten minutes after the promotion.</summary>
@@ -426,6 +434,16 @@ public sealed partial class LabBlueprintService(IHyperVService hv, INatService n
         catch { if ($_.Exception.GetType().Name -eq 'ADServerDownException') { '{{DirectoryStarting}}' } else { throw } }
         """;
     internal const string DirectoryStarting = "directory-starting";
+
+    /// <summary>
+    /// The DomainRole of the guest. It only changes at the restart: a server already promoted that is about to restart
+    /// (a deployment cancelled during the promotion, then started again at once) must not be promoted a second time.
+    /// </summary>
+    internal const string RoleScript = """
+        $role = (Get-CimInstance Win32_ComputerSystem).DomainRole
+        $done = Get-Item (Join-Path $env:ProgramData 'HV-LAB\promoted.txt') -ErrorAction SilentlyContinue
+        if ($role -lt 4 -and $done -and $done.LastWriteTime -gt (Get-CimInstance Win32_OperatingSystem).LastBootUpTime) { 5 } else { $role }
+        """;
 
     internal const string FeatureScript = "Install-WindowsFeature AD-Domain-Services -IncludeManagementTools -ErrorAction Stop | Out-Null";
 
@@ -436,6 +454,9 @@ public sealed partial class LabBlueprintService(IHyperVService hv, INatService n
     internal static string PromotionScript(string domain, string password) => $$"""
         $safe = ConvertTo-SecureString '{{PowerShellRunner.Esc(password)}}' -AsPlainText -Force
         Install-ADDSForest -DomainName '{{PowerShellRunner.Esc(domain)}}' -DomainNetbiosName '{{PowerShellRunner.Esc(NetBiosName(domain))}}' -SafeModeAdministratorPassword $safe -InstallDns -NoRebootOnCompletion -Force -WarningAction SilentlyContinue -ErrorAction Stop | Out-Null
+        $dir = Join-Path $env:ProgramData 'HV-LAB'
+        New-Item -ItemType Directory -Path $dir -Force | Out-Null
+        Set-Content (Join-Path $dir 'promoted.txt') (Get-Date -Format s)
         shutdown.exe /r /t 15 /c 'HV-LAB' | Out-Null
         """;
 

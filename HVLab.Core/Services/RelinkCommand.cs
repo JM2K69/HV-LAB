@@ -5,7 +5,7 @@ namespace HVLab.Services;
 
 public enum RelinkMode { Help, Import, Repair }
 
-/// <summary>Command line of HVLab-Relink.</summary>
+/// <summary>Command line of HVLab-Relink-Cli.</summary>
 public sealed record RelinkOptions(RelinkMode Mode, string? Folder, IReadOnlyList<string> Bases, string? Switch, bool Apply)
 {
     /// <summary>repair: only these VMs (all the registered VMs when empty).</summary>
@@ -67,7 +67,7 @@ public sealed record RelinkOptions(RelinkMode Mode, string? Folder, IReadOnlyLis
 }
 
 /// <summary>
-/// HVLab-Relink: imports into Hyper-V the VMs of a recovered folder (HV-LAB imports none), after pointing their
+/// HVLab-Relink-Cli: imports into Hyper-V the VMs of a recovered folder, as the import page does, after pointing their
 /// differencing disks at the base images where they now are; or repairs the links of registered VMs whose base moved.
 /// Without --apply it only reports what it would do.
 /// </summary>
@@ -148,12 +148,16 @@ public sealed class RelinkCommand(IVmRelinkService service, TextWriter output, L
                 ? ExitOk : ExitFailed;
         }
 
-        // The network first: the VMs find their switch. If it fails, they would be imported disconnected: nothing else is done
+        // The network first: the VMs find their switch. If it fails, they would be imported disconnected: nothing else is
+        // done. A redirection that fails only counts as an error: the VMs work without it
+        var failedForwards = 0;
         foreach (var (lab, _) in networks.Where(n => n.Possible))
             try
             {
-                await packages!.CreateNetworkAsync(lab);
+                var problems = await packages!.CreateNetworkAsync(lab);
                 output.WriteLine(T("RLK_NetworkReady", lab.Name));
+                foreach (var problem in problems) output.WriteLine("  " + problem);
+                failedForwards += problems.Count;
             }
             catch (Exception ex)
             {
@@ -162,7 +166,7 @@ public sealed class RelinkCommand(IVmRelinkService service, TextWriter output, L
             }
 
         var (relinked, failedLinks) = await RelinkAsync(repairs);
-        int imported = 0, failed = failedLinks.Count;
+        int imported = 0, failed = failedLinks.Count + failedForwards;
         foreach (var vm in vms.Where(v => !v.AlreadyRegistered))
         {
             var blocked = !VmRelinkService.CanImport(vm, repairs, folder)

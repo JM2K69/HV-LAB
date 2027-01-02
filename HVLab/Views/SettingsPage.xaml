@@ -89,7 +89,7 @@
                 <ctk:SettingsCard.HeaderIcon>
                     <FontIcon Glyph="&#xE7F4;"/>
                 </ctk:SettingsCard.HeaderIcon>
-                <ToggleSwitch IsOn="{x:Bind ViewModel.EnhancedSession, Mode=TwoWay}"
+                <ToggleSwitch OnContent="{Binding [Toggle_On], Source={StaticResource Loc}}" OffContent="{Binding [Toggle_Off], Source={StaticResource Loc}}" IsOn="{x:Bind ViewModel.EnhancedSession, Mode=TwoWay}"
                               IsEnabled="{x:Bind ViewModel.EnhancedSessionLoaded, Mode=OneWay}"
                               AutomationProperties.Name="{Binding [SET_Enhanced], Source={StaticResource Loc}}"/>
             </ctk:SettingsCard>
@@ -166,7 +166,7 @@
                 <ctk:SettingsCard.HeaderIcon>
                     <FontIcon Glyph="&#xE72E;"/>
                 </ctk:SettingsCard.HeaderIcon>
-                <ToggleSwitch IsOn="{x:Bind ViewModel.ProtectNotesPassword, Mode=TwoWay}"
+                <ToggleSwitch OnContent="{Binding [Toggle_On], Source={StaticResource Loc}}" OffContent="{Binding [Toggle_Off], Source={StaticResource Loc}}" IsOn="{x:Bind ViewModel.ProtectNotesPassword, Mode=TwoWay}"
                               AutomationProperties.Name="{Binding [SET_ProtectNotes], Source={StaticResource Loc}}"/>
             </ctk:SettingsCard>
 
@@ -180,7 +180,7 @@
                 <ctk:SettingsCard.HeaderIcon>
                     <FontIcon Glyph="&#xE895;"/>
                 </ctk:SettingsCard.HeaderIcon>
-                <ToggleSwitch IsOn="{x:Bind Updates.CheckForUpdates, Mode=TwoWay}"
+                <ToggleSwitch OnContent="{Binding [Toggle_On], Source={StaticResource Loc}}" OffContent="{Binding [Toggle_Off], Source={StaticResource Loc}}" IsOn="{x:Bind Updates.CheckForUpdates, Mode=TwoWay}"
                               AutomationProperties.Name="{Binding [SET_Updates], Source={StaticResource Loc}}"/>
             </ctk:SettingsCard>
 

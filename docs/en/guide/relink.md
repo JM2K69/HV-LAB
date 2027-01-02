@@ -1,20 +1,18 @@
-# Import recovered VMs (HVLab-Relink)
+# Import VMs
 
-HV-LAB does not import VMs into Hyper-V. For a recovered VM folder, copied from another host or restored from a backup, use **HVLab-Relink**, installed with HV-LAB:
+The **Import VMs** page imports into Hyper-V a recovered VM folder, copied from another host or restored from a backup, or a [lab carried](#a-carried-lab) from another PC. For scripts, `HVLab-Relink-Cli.exe` does the same [on the command line](#on-the-command-line).
 
-- the **HV-LAB Relink** window, in the Start menu (`C:\Program Files\HV-LAB\HVLab-Relink.exe`);
-- the same on the command line, for scripts: `HVLab-Relink-Cli.exe`.
+!!! info "HV-LAB Relink"
+    Until version 2.6, the import was a separate program, **HV-LAB Relink**. It is now in HV-LAB: the update removes that program and its shortcut.
 
-A VM created by HV-LAB runs on a differencing disk, which keeps the path of its base, for example `C:\HV-LAB\BaseImages\BASE_WS2025_10.0.26100_64.vhdx`. When the bases are not in the same place on the new host, the VM no longer starts: "the chain of virtual hard disks is broken". HVLab-Relink:
+A VM created by HV-LAB runs on a differencing disk, which keeps the path of its base, for example `C:\HV-LAB\BaseImages\BASE_WS2025_10.0.26100_64.vhdx`. When the bases are not in the same place on the new host, the VM no longer starts: "the chain of virtual hard disks is broken". HV-LAB:
 
 1. finds the disks whose parent is missing, or is not the right one: at the same place and with the same name, but built separately;
 2. finds each base by its file name, in the base image folders, and checks its identifier. A base with the same name, even one built from the same ISO, is left out. A renamed VHDX base is found by its identifier;
 3. restores the link with `Set-VHD -ParentPath`. Hyper-V checks in turn that it is the original base;
 4. imports the VM into Hyper-V, in place and with the same identifier (`Import-VM`).
 
-Like HV-LAB, it asks for administrator rights.
-
-## In the window
+## In HV-LAB
 
 1. Choose **Import a recovered folder**.
 2. **Recovered folder**: the folder that holds the VMs (**Browse…** button). It is searched with its sub-folders: it can hold several VMs. A VM configuration is a `.vmcx` file in a `Virtual Machines` folder.
@@ -40,8 +38,8 @@ A folder made by [Carry to another PC…](labs.md#carry-a-lab) holds all that is
 
 1. First copy it to where it will stay, on a drive of this PC: the VMs stay there after the import.
 2. Choose it as the **Recovered folder**, then **Analyze**.
-3. A first card, **Network of the lab**, lists the switches and the NAT: **to create**, **already there** or **to check**. When ticked, it is done before the VMs, which then find their switch.
-4. **Apply**: the network is created, then the VMs are imported into their Hyper-V group. If the network cannot be created, no VM is imported: fix the cause, then try again.
+3. A first card, **Network of the lab**, lists the switches, the NAT and the port redirections: **to create**, **already there** or **to check**. When ticked, it is done before the VMs, which then find their switch. The confirmation repeats the ports that the firewall of this PC will open to the other PCs.
+4. **Apply**: the network is created, then the VMs are imported into their Hyper-V group. If the switch or the NAT cannot be created, no VM is imported: fix the cause, then try again. A redirection that is not possible, for example a port already taken on this PC, stops nothing: it is reported, and you can make it again with another port in [Switches & NAT](networking.md#port-redirection-to-a-vm).
 
 When this PC already has, at the same place, a base or a disk of the same name, those of the folder are used anyway. An external switch is not created again: create it in [Switches & NAT](networking.md) before the import, with the same name, or choose another switch for these adapters.
 

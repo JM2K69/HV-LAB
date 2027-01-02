@@ -87,6 +87,9 @@ public partial class LabsViewModel(LabBlueprintService labs, IHyperVService hv, 
     [ObservableProperty] private string status = T("St_Ready");
     [ObservableProperty, NotifyPropertyChangedFor(nameof(HasSuccess))] private string successMessage = "";
     public bool HasSuccess => SuccessMessage.Length > 0;
+    /// <summary>Neither done nor failed: the user cancelled.</summary>
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(HasNotice))] private string noticeMessage = "";
+    public bool HasNotice => NoticeMessage.Length > 0;
 
     // ── Long work on the lab (deployment, check): one at a time, with a Cancel button
     [ObservableProperty, NotifyPropertyChangedFor(nameof(IsIdle)), NotifyCanExecuteChangedFor(nameof(CancelWorkCommand))]
@@ -106,7 +109,7 @@ public partial class LabsViewModel(LabBlueprintService labs, IHyperVService hv, 
         _work = cts;
         IsLoading = IsWorking = true;
         try { await work(new Progress<string>(line => { if (IsWorking && !cts.IsCancellationRequested) Status = line; }), cts.Token); }
-        catch (OperationCanceledException) when (cts.IsCancellationRequested) { ShowActionError(cancelled); }
+        catch (OperationCanceledException) when (cts.IsCancellationRequested) { NoticeMessage = cancelled; }
         catch (Exception ex) { ShowActionError(ex); }
         finally
         {
@@ -591,6 +594,16 @@ public partial class LabsViewModel(LabBlueprintService labs, IHyperVService hv, 
 
     [RelayCommand]
     private void DismissSuccess() => SuccessMessage = "";
+
+    [RelayCommand]
+    private void DismissNotice() => NoticeMessage = "";
+
+    /// <summary>A new action starts: what the last one said no longer applies.</summary>
+    private new void ClearActionError()
+    {
+        base.ClearActionError();
+        NoticeMessage = "";
+    }
 
     /// <summary>Folder of the blueprints (the page opens it in Explorer).</summary>
     public string BlueprintsFolder => labs.BlueprintsFolder();

@@ -282,6 +282,27 @@ public class PowerShellRunnerTests
     }
 
     [Fact]
+    public async Task A_server_promoted_but_not_restarted_yet_counts_as_a_controller()
+    {
+        // The guest is faked: its role, its last boot, and the file the promotion leaves
+        var data = Directory.CreateTempSubdirectory("hvlab-role-").FullName;
+        using var runner = new PowerShellRunner();
+        async Task<string> RoleAsync(int role, int bootedMinutesAgo) => (await runner.RunAsync($$"""
+            $env:ProgramData = '{{PowerShellRunner.Esc(data)}}'
+            function Get-CimInstance($Class) { [pscustomobject]@{ DomainRole = {{role}}; LastBootUpTime = (Get-Date).AddMinutes(-{{bootedMinutesAgo}}) } }
+            {{LabBlueprintService.RoleScript}}
+            """)).Trim();
+        Assert.Equal("2", await RoleAsync(2, 10));                                   // never promoted
+        var file = Path.Combine(Directory.CreateDirectory(Path.Combine(data, "HV-LAB")).FullName, "promoted.txt");
+        File.WriteAllText(file, "");
+        Assert.Equal("5", await RoleAsync(2, 10));                                   // promoted, about to restart
+        File.SetLastWriteTime(file, DateTime.Now.AddMinutes(-30));
+        Assert.Equal("2", await RoleAsync(2, 10));                                   // restarted since: the role is right
+        Assert.Equal("5", await RoleAsync(5, 10));
+        Directory.Delete(data, true);
+    }
+
+    [Fact]
     public async Task Output_and_unicode_survive_the_stdin_bootstrap()
     {
         // ’ (U+2019) closes a single-quoted PowerShell string: Esc() is required

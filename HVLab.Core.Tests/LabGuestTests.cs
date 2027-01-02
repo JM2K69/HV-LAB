@@ -233,7 +233,8 @@ public class LabGuestTests
         Assert.False(vm.CancelWorkCommand.CanExecute(null));
         await vm.DeployCommand.ExecuteAsync(null);
 
-        Assert.Equal(T("LABS_DeployCancelled", "LAB-AD"), vm.ErrorMessage);
+        Assert.Equal(T("LABS_DeployCancelled", "LAB-AD"), vm.NoticeMessage);
+        Assert.False(vm.HasError);                               // asked for: not shown as a failure
         Assert.False(vm.HasSuccess);
         Assert.True(vm.IsIdle);
         Assert.False(vm.IsLoading);
@@ -241,6 +242,56 @@ public class LabGuestTests
         Assert.DoesNotContain("create SRV01", hv.Calls);
         Assert.Contains(vm.Plan, r => r.Name == "SRV01" && r.Action == LabBlueprintService.Create);
         Assert.Contains(vm.Plan, r => r.Name == "DC01" && r.Action == LabBlueprintService.Exists);
+    }
+
+    [Fact]
+    public async Task Cancelling_a_check_says_so_until_the_next_action()
+    {
+        var (vm, hv) = await EditorAsync();
+        await vm.DeployCommand.ExecuteAsync(null);
+        await vm.SaveCommand.ExecuteAsync(null);                 // the list of labs is read again
+        hv.Guest = (_, _) =>
+        {
+            if (vm.CancelWorkCommand.CanExecute(null)) vm.CancelWorkCommand.Execute(null);
+            throw new InvalidOperationException("The credential is invalid.");
+        };
+        await vm.CheckLabCommand.ExecuteAsync(null);
+        Assert.Equal(T("CHK_Cancelled"), vm.NoticeMessage);
+        Assert.False(vm.HasError);
+        Assert.False(vm.HasSuccess);
+        await vm.LoadAsync();                                    // the user leaves the page and comes back
+        Assert.True(vm.HasNotice);
+
+        hv.Guest = null;
+        await vm.SaveCommand.ExecuteAsync(null);
+        Assert.False(vm.HasNotice);
+    }
+
+    [Fact]
+    public async Task A_controller_alone_in_its_lab_is_still_promoted_after_a_cancel()
+    {
+        var (labs, hv) = Service();
+        var lab = LabBlueprint.Parse(Json);
+        lab.Vms.RemoveRange(1, 2);
+        lab.Vms[0].Commands = null;                              // nothing else asks for the controller
+        using var cts = new CancellationTokenSource();
+        hv.Guest = (_, _) => { cts.Cancel(); throw new InvalidOperationException("The credential is invalid."); };
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => labs.DeployAsync(lab, null, cts.Token));
+        var domain = (await labs.PlanAsync(lab)).Single(s => s.Kind == "domain");
+        Assert.Equal((LabBlueprintService.Create, T("LAB_DcPromote", "DC01")), (domain.Action, domain.Detail));
+
+        var promoted = false;
+        hv.Guest = (_, script) =>
+        {
+            if (script.Contains("Install-ADDSForest")) promoted = true;
+            return script.Contains("DomainRole") ? "2" : Healthy(script);
+        };
+        await labs.DeployAsync(lab);
+        Assert.True(promoted);
+        Assert.Single(hv.Calls, c => c == "create DC01");
+        Assert.False(VmNotes.HasPendingPromotion(hv.Vms[0].Notes));
+        Assert.Equal("Lab#2026", hv.Vms[0].Credentials.Password);
+        Assert.Equal(LabBlueprintService.Exists, (await labs.PlanAsync(lab)).Single(s => s.Kind == "domain").Action);
     }
 
     [Fact]

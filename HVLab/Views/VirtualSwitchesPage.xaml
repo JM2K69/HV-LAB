@@ -344,7 +344,7 @@
                                     <ColumnDefinition Width="Auto"/>
                                     <ColumnDefinition Width="*"/>
                                 </Grid.ColumnDefinitions>
-                                <ToggleSwitch Grid.Column="0"
+                                <ToggleSwitch OnContent="{Binding [Toggle_On], Source={StaticResource Loc}}" OffContent="{Binding [Toggle_Off], Source={StaticResource Loc}}" Grid.Column="0"
                                              Header="{Binding [SW_VlanEnable], Source={StaticResource Loc}}"
                                              IsOn="{x:Bind ViewModel.EnableVlan, Mode=TwoWay}"
                                              VerticalAlignment="Bottom"

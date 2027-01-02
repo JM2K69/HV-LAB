@@ -10,7 +10,7 @@ namespace HVLab.ViewModels;
 
 public enum RelinkItemStatus { Ready, Blocked, Registered, Running, Done, Failed }
 
-/// <summary>One row of the HVLab-Relink window: a VM (or the other disks of the folder) and what applying does to it.</summary>
+/// <summary>One row of the import page: a VM (or the other disks of the folder) and what applying does to it.</summary>
 public partial class RelinkItem : ObservableObject
 {
     public required string Title { get; init; }
@@ -20,6 +20,8 @@ public partial class RelinkItem : ObservableObject
     public RecoveredVm? Vm { get; init; }
     /// <summary>The network of a lab carried by HV-LAB (import mode): its switches and NATs, created before the VMs.</summary>
     public LabPackage? Network { get; init; }
+    /// <summary>The ports of this PC that creating the network opens to the other PCs.</summary>
+    public IReadOnlyList<int> OpenPorts { get; init; } = [];
     public required IReadOnlyList<LinkRepair> Repairs { get; init; }
 
     [ObservableProperty]
@@ -41,7 +43,7 @@ public partial class RelinkItem : ObservableObject
 }
 
 /// <summary>
-/// HVLab-Relink window: analyses a recovered VM folder (or the registered VMs), shows per VM what will be relinked and
+/// Import page: analyses a recovered VM folder (or the registered VMs), shows per VM what will be relinked and
 /// imported, then applies what is ticked. Uses the same analysis as the console (<see cref="VmRelinkService"/>).
 /// </summary>
 public partial class RelinkViewModel : ObservableObject
@@ -55,7 +57,7 @@ public partial class RelinkViewModel : ObservableObject
         _service = service;
         _packages = packages;
         _dialogs = dialogs;
-        basesFolder = defaultBases;
+        basesFolder = _defaultBases = defaultBases;
         Items.CollectionChanged += (_, _) =>
         {
             OnPropertyChanged(nameof(IsEmpty));
@@ -63,6 +65,9 @@ public partial class RelinkViewModel : ObservableObject
             ApplyCommand.NotifyCanExecuteChanged();
         };
     }
+
+    /// <summary>The base images folder of the settings, which the box starts with.</summary>
+    private string _defaultBases;
 
     /// <summary>The recovered folder of the last analysis: what is applied, whatever the box holds since.</summary>
     private string _analyzedFolder = "";
@@ -86,7 +91,10 @@ public partial class RelinkViewModel : ObservableObject
     public int ModeIndex
     {
         get => IsImportMode ? 0 : 1;
-        set => IsImportMode = value != 1;
+        set
+        {
+            if (value >= 0) IsImportMode = value != 1;   // -1: the radio buttons lose their selection when they are built again
+        }
     }
 
     [ObservableProperty] private string recoveredFolder = "";
@@ -148,16 +156,29 @@ public partial class RelinkViewModel : ObservableObject
 
     private string? SelectedSwitch => SwitchIndex > 0 && SwitchIndex < Switches.Count ? Switches[SwitchIndex] : null;
 
+    /// <summary>
+    /// The page is shown: the switches may have changed, and so may the base images folder of the settings, which the box
+    /// follows unless it holds something else. A result stays as it was.
+    /// </summary>
+    public async Task RefreshAsync(string defaultBases)
+    {
+        if (IsBusy) return;
+        if (BasesFolder == _defaultBases) BasesFolder = defaultBases;
+        _defaultBases = defaultBases;
+        await LoadSwitchesAsync();
+    }
+
     public async Task LoadSwitchesAsync()
     {
+        IReadOnlyList<string> names = [];
+        try { names = await _service.GetSwitchNamesAsync(); }
+        catch (Exception ex) { ErrorMessage = ex.Message; }
+        var chosen = SelectedSwitch;
         Switches.Clear();
         Switches.Add(T("RLKUI_Disconnect"));
-        try
-        {
-            foreach (var name in await _service.GetSwitchNamesAsync()) Switches.Add(name);
-        }
-        catch (Exception ex) { ErrorMessage = ex.Message; }
-        SwitchIndex = 0;
+        foreach (var name in names) Switches.Add(name);
+        SwitchIndex = -1;   // the list lost its selection: told again even when the index stays the same
+        SwitchIndex = chosen is null ? 0 : Math.Max(0, Switches.IndexOf(chosen));
     }
 
     // ─── Analyse ──────────────────────────────────────────────────────────────
@@ -251,6 +272,7 @@ public partial class RelinkViewModel : ObservableObject
             var item = new RelinkItem
             {
                 Title = T("RLKUI_LabNetwork", lab.Name), Subtitle = file, Details = [.. steps.Select(NetworkLine)], Repairs = [], Network = lab,
+                OpenPorts = LabPackageService.PortsToOpen(lab, steps),
             };
             if (steps.Any(s => s.Action == LabBlueprintService.Missing)) item.SetStatus(RelinkItemStatus.Blocked, T("RLKUI_Blocked"));
             else if (steps.Any(s => s.Action == LabBlueprintService.Create))
@@ -344,7 +366,10 @@ public partial class RelinkViewModel : ObservableObject
         var links = selected.Sum(i => i.Repairs.Count);
         var text = IsImportMode ? T("RLKUI_ConfirmImport", selected.Count(i => i.Vm is not null), links) : T("RLKUI_ConfirmRepair", links);
         foreach (var item in selected.Where(i => i.Network is not null))
+        {
             text += Environment.NewLine + Environment.NewLine + T("RLKUI_ConfirmNetwork", item.Network!.Name);
+            if (item.OpenPorts.Count > 0) text += " " + T("RLKUI_ConfirmPorts", string.Join(", ", item.OpenPorts));
+        }
         // Dropping the memory of a checkpoint cannot be undone: said again before anything is changed
         var memory = selected.SelectMany(i => i.Vm?.Issues ?? []).Where(i => i.Kind == VmIssueKind.Memory).Select(i => i.Message).Distinct().ToList();
         if (memory.Count > 0) text += Environment.NewLine + Environment.NewLine + T("RLKUI_ConfirmMemory", string.Join(" ; ", memory));
@@ -365,8 +390,9 @@ public partial class RelinkViewModel : ObservableObject
                     foreach (var r in item.Repairs) await _service.RelinkAsync(r.Link.Disk, r.NewParent!);
                     if (item.Network is not null)
                     {
-                        await _packages!.CreateNetworkAsync(item.Network);
-                        item.SetStatus(RelinkItemStatus.Done, T("RLKUI_NetworkCreated"));
+                        var problems = await _packages!.CreateNetworkAsync(item.Network);
+                        item.SetStatus(RelinkItemStatus.Done, string.Join(Environment.NewLine, [T("RLKUI_NetworkCreated"), .. problems]));
+                        failed += problems.Count;
                     }
                     else if (item.Vm is not null)
                     {

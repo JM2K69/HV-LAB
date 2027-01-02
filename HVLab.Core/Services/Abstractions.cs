@@ -240,6 +240,10 @@ public interface IPortForwardService
     Task AddAsync(int listenPort, string targetAddress, int targetPort, bool openFirewall);
     /// <summary>Removes the redirection, and the firewall rule HV-LAB made for it.</summary>
     Task RemoveAsync(Models.PortForward forward);
+    /// <summary>Why this port cannot be redirected (already redirected, used by a program); null when it can.</summary>
+    Task<string?> WhyNotAsync(int listenPort);
+    /// <summary>Whether the other PCs are let in: HV-LAB made a firewall rule for this port, and it is still on.</summary>
+    Task<bool> IsOpenAsync(int listenPort);
 }
 
 /// <summary>Applies the theme preference ("System" / "Light" / "Dark") to the main window (UI layer).</summary>

@@ -83,7 +83,7 @@ public sealed class AppSettings
 
     /// <summary>
     /// The settings of this Windows account without loading them as <see cref="Current"/> nor writing anything (for a
-    /// separate tool such as HVLab-Relink); defaults when there are none.
+    /// separate tool: HVLab-Relink-Cli); defaults when there are none.
     /// </summary>
     public static AppSettings Peek() => ReadFile(SettingsFile) ?? ReadFile(AppData.LegacySettingsFile) ?? new AppSettings();
 

@@ -99,6 +99,7 @@ public sealed partial class MainWindow : Window
             "createvm"  => typeof(CreateVmPage),
             "quickvm"   => typeof(QuickVmPage),
             "labs"      => typeof(LabsPage),
+            "import"    => typeof(ImportPage),
             "settings"  => typeof(SettingsPage),
             _           => (Type?)null
         };
